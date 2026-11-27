@@ -2,7 +2,7 @@
 
 **Tagline:** One Platform. Every Campus. Endless Possibilities.
 
-CampusVerse combines an Instagram-inspired 3D social & student networking experience with verified student registration (mobile + password + OTP + private selfie/ID review), multi-college workspaces, Learning Hubs, live screen-sharing collaboration, Hackathon Team Finder, Smart AttendanceGuard, Smart Reminders & Quizzes, Privacy-First Campus Safety, and a protected Node.js + Google Gemini AI assistant.
+CampusVerse combines an Instagram-inspired 3D social & student networking experience with verified student registration (mobile + password + OTP + private selfie/ID review), multi-college workspaces, World Snap Map, Learning Hubs, live screen-sharing collaboration, Hackathon Team Finder, Smart Reminders & Quizzes, Privacy-First Campus Safety, and a protected Node.js + Google Gemini AI assistant.
 
 ## Quick Start (Local Development)
 

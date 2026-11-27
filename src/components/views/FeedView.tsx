@@ -11,7 +11,6 @@ import {
   Plus,
   Send,
   ShieldAlert,
-  ShieldCheck,
   Sparkles,
   UserCheck,
   UserPlus,
@@ -40,7 +39,6 @@ export const FeedView: React.FC = () => {
     openDirectChatWithUser,
     setIsCreateModalOpen,
     setActiveTab,
-    subjects,
     announcements,
   } = useCampus();
 
@@ -58,10 +56,6 @@ export const FeedView: React.FC = () => {
   });
 
   const suggestedPeers = users.filter((u) => u.id !== currentUser.id).slice(0, 4);
-
-  const totalAttended = subjects.reduce((s, x) => s + x.attended + x.odHours, 0);
-  const totalClasses = subjects.reduce((s, x) => s + x.total, 0);
-  const overallPct = totalClasses > 0 ? Math.round((totalAttended / totalClasses) * 100) : 100;
 
   const pinnedNotice =
     announcements.find((a) => a.collegeId === activeCollege.id && a.pinned) ||
@@ -511,38 +505,24 @@ export const FeedView: React.FC = () => {
           </div>
         </div>
 
-        {/* AttendanceGuard Pulse Card */}
+        {/* World Snap Map Pulse Card */}
         <Tilt3DCard
           intensity={5}
-          onClick={() => setActiveTab('attendance')}
+          onClick={() => setActiveTab('world_map')}
           className="glass-3d cursor-pointer p-5"
         >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <ShieldCheck className="h-5 w-5 text-emerald-400" />
-              <h3 className="font-display text-sm font-bold text-white">AttendanceGuard</h3>
+              <MapPin className="h-5 w-5 text-cyan-400" />
+              <h3 className="font-display text-sm font-bold text-white">World Snap Map</h3>
             </div>
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                overallPct >= 75
-                  ? 'bg-emerald-500/20 text-emerald-300'
-                  : 'bg-rose-500/20 text-rose-300'
-              }`}
-            >
-              {overallPct}%
+            <span className="rounded-full bg-cyan-500/20 px-2.5 py-0.5 text-xs font-bold text-cyan-300">
+              {nearbyPresences.filter((p) => p.visibilityScope !== 'ghost').length} Live
             </span>
           </div>
           <p className="mt-2 text-xs text-slate-400">
-            {overallPct >= 75
-              ? 'Hall-ticket safe! Click to check safe bunks & OD reconciliation.'
-              : 'Shortage risk detected. Open recovery planner now.'}
+            See opted-in classmates near your campus & friends across verified colleges.
           </p>
-          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-800">
-            <div
-              className="ig-btn-gradient h-full rounded-full transition-all"
-              style={{ width: `${Math.min(100, overallPct)}%` }}
-            />
-          </div>
         </Tilt3DCard>
 
         {/* Pinned Campus Notice */}

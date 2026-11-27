@@ -8,8 +8,8 @@ import {
   MessageCircle,
   PlusSquare,
   Rocket,
-  ShieldCheck,
   Sparkles,
+  User,
 } from 'lucide-react';
 import { useCampus } from '../../context/CampusContext';
 import type { NavTab } from '../../types/campus';
@@ -31,8 +31,9 @@ export const MobileNav: React.FC = () => {
     { id: 'world_map', label: 'Map', icon: Globe },
     { id: 'hubs', label: 'Hubs', icon: BookOpen },
     { id: 'hackathons', label: 'Hacks', icon: Rocket },
-    { id: 'attendance', label: 'Guard', icon: ShieldCheck },
+    { id: 'campus_hub', label: 'Campus', icon: Building2 },
     { id: 'gemini_ai', label: 'AI', icon: Sparkles },
+    { id: 'profile', label: 'Profile', icon: User },
   ];
 
   return (

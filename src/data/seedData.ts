@@ -16,7 +16,6 @@ import type {
   ODRequest,
   SafetyCheckIn,
   StoryItem,
-  SubjectAttendance,
   VerificationSubmission,
 } from '../types/campus';
 
@@ -126,7 +125,6 @@ export const SEED_USERS: CampusUser[] = [
     privacy: {
       showEmail: false,
       showPhone: false,
-      showAttendance: false,
       showLocation: true,
       allowCrossCollegeConnect: true,
       showProjectsPublicly: true,
@@ -174,7 +172,6 @@ export const SEED_USERS: CampusUser[] = [
     privacy: {
       showEmail: false,
       showPhone: false,
-      showAttendance: false,
       showLocation: false,
       allowCrossCollegeConnect: true,
       showProjectsPublicly: true,
@@ -221,7 +218,6 @@ export const SEED_USERS: CampusUser[] = [
     privacy: {
       showEmail: false,
       showPhone: false,
-      showAttendance: false,
       showLocation: false,
       allowCrossCollegeConnect: true,
       showProjectsPublicly: true,
@@ -268,7 +264,6 @@ export const SEED_USERS: CampusUser[] = [
     privacy: {
       showEmail: false,
       showPhone: false,
-      showAttendance: false,
       showLocation: false,
       allowCrossCollegeConnect: true,
       showProjectsPublicly: true,
@@ -313,7 +308,6 @@ export const SEED_USERS: CampusUser[] = [
     privacy: {
       showEmail: false,
       showPhone: false,
-      showAttendance: false,
       showLocation: false,
       allowCrossCollegeConnect: true,
       showProjectsPublicly: true,
@@ -358,7 +352,6 @@ export const SEED_USERS: CampusUser[] = [
     privacy: {
       showEmail: false,
       showPhone: false,
-      showAttendance: false,
       showLocation: true,
       allowCrossCollegeConnect: true,
       showProjectsPublicly: true,
@@ -403,7 +396,6 @@ export const SEED_USERS: CampusUser[] = [
     privacy: {
       showEmail: false,
       showPhone: false,
-      showAttendance: false,
       showLocation: true,
       allowCrossCollegeConnect: true,
       showProjectsPublicly: true,
@@ -450,7 +442,6 @@ export const SEED_USERS: CampusUser[] = [
     privacy: {
       showEmail: true,
       showPhone: false,
-      showAttendance: false,
       showLocation: false,
       allowCrossCollegeConnect: true,
       showProjectsPublicly: true,
@@ -489,7 +480,6 @@ export const SEED_USERS: CampusUser[] = [
     privacy: {
       showEmail: true,
       showPhone: false,
-      showAttendance: false,
       showLocation: false,
       allowCrossCollegeConnect: true,
       showProjectsPublicly: true,
@@ -524,7 +514,6 @@ export const SEED_USERS: CampusUser[] = [
     privacy: {
       showEmail: false,
       showPhone: false,
-      showAttendance: false,
       showLocation: false,
       allowCrossCollegeConnect: true,
       showProjectsPublicly: false,
@@ -880,64 +869,6 @@ export const SEED_LEARNING_HUBS: LearningHub[] = [
     tasks: [
       { id: 'ht-6', title: 'Finalize Final-Year Project Rubric', assignee: 'Aarav', status: 'doing' },
     ],
-  },
-];
-
-export const SEED_ATTENDANCE: SubjectAttendance[] = [
-  {
-    id: 'sub-1',
-    code: 'AI301',
-    name: 'Deep Learning & Neural Nets',
-    facultyName: 'Dr. Meera Krishnan',
-    attended: 34,
-    total: 40,
-    odHours: 2,
-    requiredPct: 75,
-    weeklyTrend: [82, 85, 84, 88, 90],
-  },
-  {
-    id: 'sub-2',
-    code: 'CS304',
-    name: 'Distributed Cloud Systems',
-    facultyName: 'Prof. Vikram Sethi',
-    attended: 25,
-    total: 35,
-    odHours: 2,
-    requiredPct: 75,
-    weeklyTrend: [79, 76, 74, 72, 77],
-  },
-  {
-    id: 'sub-3',
-    code: 'AI308',
-    name: 'Natural Language Processing',
-    facultyName: 'Prof. Divya Nair',
-    attended: 29,
-    total: 34,
-    odHours: 0,
-    requiredPct: 75,
-    weeklyTrend: [80, 82, 85, 84, 85],
-  },
-  {
-    id: 'sub-4',
-    code: 'CS312',
-    name: 'Computer Networks & Security',
-    facultyName: 'Dr. Arjun Bhatt',
-    attended: 20,
-    total: 30,
-    odHours: 1,
-    requiredPct: 75,
-    weeklyTrend: [74, 71, 69, 68, 70],
-  },
-  {
-    id: 'sub-5',
-    code: 'AI315',
-    name: 'Computer Vision Lab',
-    facultyName: 'Dr. Meera Krishnan',
-    attended: 22,
-    total: 24,
-    odHours: 0,
-    requiredPct: 75,
-    weeklyTrend: [88, 90, 91, 92, 92],
   },
 ];
 

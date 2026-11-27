@@ -3,7 +3,6 @@ import http from 'node:http';
 import { after, before, describe, it } from 'node:test';
 import {
   app,
-  calculateAttendanceMetrics,
   hashPassword,
   normalizePhone,
   signSessionToken,
@@ -49,29 +48,6 @@ describe('CampusVerse Security & Crypto', () => {
 
   it('normalizes formatted phone numbers cleanly', () => {
     assert.equal(normalizePhone('+91 98765-43210'), '9876543210');
-  });
-});
-
-describe('AttendanceGuard 75% Math', () => {
-  it('handles zero classes cleanly', () => {
-    const m = calculateAttendanceMetrics(0, 0, 0, 75);
-    assert.equal(m.pct, 100);
-    assert.equal(m.status, 'SAFE');
-  });
-
-  it('computes safe bunks above 75%', () => {
-    const m = calculateAttendanceMetrics(34, 40, 2, 75);
-    assert.equal(m.pct, 90);
-    assert.equal(m.safeBunks, 8);
-    assert.equal(m.recoveryNeeded, 0);
-  });
-
-  it('computes recovery classes needed below 75%', () => {
-    const m = calculateAttendanceMetrics(20, 30, 1, 75);
-    assert.equal(m.pct, 70);
-    assert.equal(m.safeBunks, 0);
-    assert.equal(m.recoveryNeeded, 6);
-    assert.equal(m.status, 'AT_RISK');
   });
 });
 

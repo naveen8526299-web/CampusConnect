@@ -11,7 +11,6 @@ export type NavTab =
   | 'messages'
   | 'hackathons'
   | 'study'
-  | 'attendance'
   | 'campus_hub'
   | 'gemini_ai'
   | 'profile';
@@ -33,7 +32,6 @@ export interface College {
 export interface PrivacySettings {
   showEmail: boolean;
   showPhone: boolean;
-  showAttendance: boolean;
   showLocation: boolean;
   allowCrossCollegeConnect: boolean;
   showProjectsPublicly: boolean;
@@ -185,18 +183,6 @@ export interface LearningHub {
   messages: HubMessage[];
   poll: HubPoll;
   tasks: HubTask[];
-}
-
-export interface SubjectAttendance {
-  id: string;
-  code: string;
-  name: string;
-  facultyName: string;
-  attended: number;
-  total: number;
-  odHours: number;
-  requiredPct: number;
-  weeklyTrend: number[];
 }
 
 export interface ODRequest {

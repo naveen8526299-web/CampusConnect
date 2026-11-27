@@ -71,23 +71,6 @@ export function normalizePhone(phone) {
   return String(phone || '').replace(/\D/g, '').slice(-10);
 }
 
-export function calculateAttendanceMetrics(attended, total, odHours = 0, requiredPct = 75) {
-  const safeTotal = Math.max(0, Number(total) || 0);
-  const effective = Math.max(0, Number(attended) || 0) + Math.max(0, Number(odHours) || 0);
-  const target = Math.min(99, Math.max(50, Number(requiredPct) || 75)) / 100;
-  if (safeTotal === 0) {
-    return { effective, pct: 100, safeBunks: 0, recoveryNeeded: 0, status: 'SAFE' };
-  }
-  const pct = Number(((effective / safeTotal) * 100).toFixed(1));
-  const safeBunks = Math.max(0, Math.floor(effective / target - safeTotal));
-  const recoveryNeeded =
-    effective / safeTotal >= target
-      ? 0
-      : Math.max(0, Math.ceil((target * safeTotal - effective) / (1 - target)));
-  const status = pct >= requiredPct + 5 ? 'SAFE' : pct >= requiredPct ? 'BORDERLINE' : 'AT_RISK';
-  return { effective, pct, safeBunks, recoveryNeeded, status };
-}
-
 // Sliding-window rate limiter
 const rateBuckets = new Map();
 function checkRateLimit(key, maxHits = 30, windowMs = 60_000) {
@@ -465,8 +448,8 @@ function buildCampusFallbackResponse(mode, prompt, context = {}) {
       return [
         `### Gemini Practice Quiz Preview (${prompt.slice(0, 60)})`,
         `- **Q1:** What is the primary security reason CampusVerse keeps Gemini API keys on the Node.js backend? **Answer:** To prevent exposing secret credentials in client browser bundles.`,
-        `- **Q2:** Which database mechanism ensures students in College A cannot query private attendance records of College B? **Answer:** Tenant-aware Row-Level Security (RLS) policies.`,
-        `- **Q3:** In AttendanceGuard, if a student has 24/32 classes (75%), how many safe bunks remain? **Answer:** 0 safe bunks — skipping the next class drops below 75%.`,
+        `- **Q2:** Which database mechanism ensures students in College A cannot query private student records of College B? **Answer:** Tenant-aware Row-Level Security (RLS) policies.`,
+        `- **Q3:** How does Campus Snap Radar protect student privacy? **Answer:** By showing only approximate campus zones with opt-in controls and Ghost Mode.`,
       ].join('\n');
 
     case 'summarize_notices':
@@ -501,9 +484,6 @@ function buildCampusFallbackResponse(mode, prompt, context = {}) {
       ].join('\n');
 
     default:
-      if (lower.includes('attendance') || lower.includes('75')) {
-        return `### AttendanceGuard AI Insight\nOfficial attendance can only be updated by authorized Faculty/Admins. Use the **What-If Safe-Bunk Simulator** inside AttendanceGuard to plan safe absences without risking your 75% hall-ticket eligibility.`;
-      }
       return [
         `### Gemini Campus Learning Assistant (${collegeName})`,
         `- **Concept Breakdown:** ${prompt || 'Ask any academic, coding, or project planning question.'}`,
@@ -575,11 +555,6 @@ app.post('/api/ai/assist', async (req, res) => {
     isAiGenerated: true,
     privacyNotice: 'AI-generated preview response — verify with course materials. Configure GEMINI_API_KEY in .env for live responses.',
   });
-});
-
-app.post('/api/attendance/predict', (req, res) => {
-  const { attended = 0, total = 0, od = 0, requiredPct = 75 } = req.body || {};
-  return res.json(calculateAttendanceMetrics(attended, total, od, requiredPct));
 });
 
 app.post('/api/audit', (req, res) => {

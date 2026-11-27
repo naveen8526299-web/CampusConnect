@@ -7,7 +7,6 @@ import { SidebarNav } from './components/layout/SidebarNav';
 import { AuthModal } from './components/ui/AuthModal';
 import { CreatePostModal } from './components/ui/CreatePostModal';
 import { StoryViewerModal } from './components/ui/StoryViewerModal';
-import { AttendanceGuardView } from './components/views/AttendanceGuardView';
 import { CampusHubView } from './components/views/CampusHubView';
 import { ExplorePeopleView } from './components/views/ExplorePeopleView';
 import { FeedView } from './components/views/FeedView';
@@ -109,7 +108,6 @@ const CampusShell: React.FC = () => {
                   <Route path="/messages" element={<MessagesView />} />
                   <Route path="/hackathons" element={<HackathonsView />} />
                   <Route path="/study" element={<StudyProductivityView />} />
-                  <Route path="/attendance" element={<AttendanceGuardView />} />
                   <Route path="/campus-hub" element={<CampusHubView />} />
                   <Route path="/gemini" element={<GeminiAssistantView />} />
                   <Route path="/profile" element={<ProfileView />} />

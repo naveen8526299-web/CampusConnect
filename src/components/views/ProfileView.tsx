@@ -279,7 +279,6 @@ export const ProfileView: React.FC = () => {
             { key: 'allowCrossCollegeConnect', label: 'Allow Cross-College Discovery' },
             { key: 'showProjectsPublicly', label: 'Show Projects & Achievements' },
             { key: 'showEmail', label: 'Show Institutional Email' },
-            { key: 'showAttendance', label: 'Show Attendance Summary' },
             { key: 'showLocation', label: 'Allow Opt-In Campus Snap Radar' },
           ].map((item) => {
             const k = item.key as keyof typeof currentUser.privacy;

@@ -2,7 +2,6 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from '
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   SEED_ANNOUNCEMENTS,
-  SEED_ATTENDANCE,
   SEED_AUDIT_LOGS,
   SEED_COLLEGES,
   SEED_HACKATHONS,
@@ -43,7 +42,6 @@ import type {
   SafetyCheckIn,
   SnapVisibilityMode,
   StoryItem,
-  SubjectAttendance,
   VerificationStatus,
   VerificationSubmission,
 } from '../types/campus';
@@ -149,10 +147,6 @@ interface CampusContextValue {
     accessType: LearningHub['accessType'];
     description: string;
   }) => void;
-  subjects: SubjectAttendance[];
-  markOfficialAttendance: (subjectId: string, present: boolean) => void;
-  morningCheckedIn: boolean;
-  performMorningCheckIn: () => void;
   odRequests: ODRequest[];
   submitODRequest: (input: { subjectCode: string; eventName: string; eventDate: string; hours: number }) => void;
   reviewODRequest: (odId: string, status: 'approved' | 'rejected') => void;
@@ -237,7 +231,6 @@ const TAB_TO_PATH: Record<NavTab, string> = {
   messages: '/messages',
   hackathons: '/hackathons',
   study: '/study',
-  attendance: '/attendance',
   campus_hub: '/campus-hub',
   gemini_ai: '/gemini',
   profile: '/profile',
@@ -278,8 +271,6 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [stories, setStories] = useState<StoryItem[]>(SEED_STORIES);
   const [posts, setPosts] = useState<FeedPost[]>(SEED_POSTS);
   const [learningHubs, setLearningHubs] = useState<LearningHub[]>(SEED_LEARNING_HUBS);
-  const [subjects, setSubjects] = useState<SubjectAttendance[]>(SEED_ATTENDANCE);
-  const [morningCheckedIn, setMorningCheckedIn] = useState<boolean>(false);
   const [odRequests, setOdRequests] = useState<ODRequest[]>(SEED_OD_REQUESTS);
   const [announcements, setAnnouncements] = useState<Announcement[]>(SEED_ANNOUNCEMENTS);
   const [hackathons, setHackathons] = useState<HackathonTeam[]>(SEED_HACKATHONS);
@@ -317,7 +308,6 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (parsed.posts) setPosts(parsed.posts);
         if (parsed.stories) setStories(parsed.stories);
         if (parsed.learningHubs) setLearningHubs(parsed.learningHubs);
-        if (parsed.subjects) setSubjects(parsed.subjects);
         if (parsed.odRequests) setOdRequests(parsed.odRequests);
         if (parsed.announcements) setAnnouncements(parsed.announcements);
         if (parsed.hackathons) setHackathons(parsed.hackathons);
@@ -353,7 +343,6 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           posts,
           stories,
           learningHubs,
-          subjects,
           odRequests,
           announcements,
           hackathons,
@@ -384,7 +373,6 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     posts,
     stories,
     learningHubs,
-    subjects,
     odRequests,
     announcements,
     hackathons,
@@ -517,7 +505,6 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         privacy: {
           showEmail: false,
           showPhone: false,
-          showAttendance: false,
           showLocation: false,
           allowCrossCollegeConnect: true,
           showProjectsPublicly: true,
@@ -588,7 +575,6 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       privacy: {
         showEmail: false,
         showPhone: false,
-        showAttendance: false,
         showLocation: false,
         allowCrossCollegeConnect: true,
         showProjectsPublicly: true,
@@ -917,37 +903,6 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     showToast(`Created Learning Hub "${input.name}"!`);
   };
 
-  // AttendanceGuard: only authorized faculty/admin modify official attendance
-  const markOfficialAttendance = (subjectId: string, present: boolean) => {
-    if (currentUser.role === 'student') {
-      showToast('Official attendance can only be updated by authorized Faculty/Admin.');
-      return;
-    }
-    setSubjects((prev) =>
-      prev.map((sub) => {
-        if (sub.id !== subjectId) return sub;
-        const nextAttended = sub.attended + (present ? 1 : 0);
-        const nextTotal = sub.total + 1;
-        const pct = Math.round(((nextAttended + sub.odHours) / nextTotal) * 100);
-        return {
-          ...sub,
-          attended: nextAttended,
-          total: nextTotal,
-          weeklyTrend: [...sub.weeklyTrend.slice(1), pct],
-        };
-      })
-    );
-    appendAudit('UPDATED_OFFICIAL_ATTENDANCE', `Subject ${subjectId} (${present ? 'Present' : 'Absent'})`);
-    showToast('Official institutional attendance record updated.');
-  };
-
-  const performMorningCheckIn = () => {
-    if (morningCheckedIn) return;
-    setMorningCheckedIn(true);
-    awardXP(50, 25);
-    showToast('Morning AttendanceGuard Streak Claimed! (+50 XP, +25 Coins)');
-  };
-
   const submitODRequest: CampusContextValue['submitODRequest'] = (input) => {
     const req: ODRequest = {
       id: `od-${Date.now()}`,
@@ -969,11 +924,6 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const target = odRequests.find((o) => o.id === odId);
     if (!target || target.status !== 'pending') return;
     setOdRequests((prev) => prev.map((o) => (o.id === odId ? { ...o, status } : o)));
-    if (status === 'approved') {
-      setSubjects((prev) =>
-        prev.map((s) => (s.code === target.subjectCode ? { ...s, odHours: s.odHours + target.hours } : s))
-      );
-    }
     appendAudit(`OD_${status.toUpperCase()}`, `${target.studentName} (${target.subjectCode})`);
     showToast(`OD Request ${status} for ${target.studentName}`);
   };
@@ -1382,10 +1332,6 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         voteHubPoll,
         toggleHubTask,
         createLearningHub,
-        subjects,
-        markOfficialAttendance,
-        morningCheckedIn,
-        performMorningCheckIn,
         odRequests,
         submitODRequest,
         reviewODRequest,

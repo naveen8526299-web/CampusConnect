@@ -11,7 +11,6 @@ import {
   MessageCircle,
   PlusSquare,
   Rocket,
-  ShieldCheck,
   Sparkles,
   User,
 } from 'lucide-react';
@@ -28,7 +27,6 @@ const NAV_ITEMS: { id: NavTab; label: string; icon: React.ComponentType<{ classN
   { id: 'messages', label: 'Chats & Live', icon: MessageCircle },
   { id: 'hackathons', label: 'Hackathons', icon: Rocket },
   { id: 'study', label: 'Study & Quizzes', icon: CalendarCheck },
-  { id: 'attendance', label: 'AttendanceGuard', icon: ShieldCheck },
   { id: 'campus_hub', label: 'Campus Hub', icon: Building2 },
   { id: 'gemini_ai', label: 'Gemini AI', icon: Sparkles },
   { id: 'profile', label: 'Profile', icon: User },
