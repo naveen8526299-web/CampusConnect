@@ -3,6 +3,7 @@ import {
   BookOpen,
   Building2,
   Compass,
+  Globe,
   Home,
   MessageCircle,
   PlusSquare,
@@ -27,10 +28,10 @@ export const MobileNav: React.FC = () => {
   const bottomItems: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'feed', label: 'Feed', icon: Home },
     { id: 'explore', label: 'Connect', icon: Compass },
+    { id: 'world_map', label: 'Map', icon: Globe },
     { id: 'hubs', label: 'Hubs', icon: BookOpen },
     { id: 'hackathons', label: 'Hacks', icon: Rocket },
     { id: 'attendance', label: 'Guard', icon: ShieldCheck },
-    { id: 'campus_hub', label: 'Campus', icon: Building2 },
     { id: 'gemini_ai', label: 'AI', icon: Sparkles },
   ];
 

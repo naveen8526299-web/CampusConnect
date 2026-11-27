@@ -226,11 +226,12 @@ interface CampusContextValue {
 
 const CampusContext = createContext<CampusContextValue | null>(null);
 
-const STORAGE_KEY = 'campusverse_state_v3';
+const STORAGE_KEY = 'campusverse_state_v4';
 
 const TAB_TO_PATH: Record<NavTab, string> = {
   feed: '/feed',
   explore: '/connect',
+  world_map: '/world-map',
   reels: '/reels',
   hubs: '/hubs',
   messages: '/messages',
@@ -1256,9 +1257,12 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         collegeId: currentUser.collegeId,
         approxZone: input.approxZone,
         approxCity: activeCollege.city,
+        approxCountry: 'India',
         approxDistanceMeters: 0,
         xPct: input.xPct,
         yPct: input.yPct,
+        worldX: 71.5,
+        worldY: 42.8,
         moodStatus: input.moodStatus || 'On Campus',
         visibilityScope: input.visibilityScope,
         expiresAtLabel: `Active • ${input.durationMinutes}m left`,

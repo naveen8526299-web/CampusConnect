@@ -5,6 +5,7 @@ import {
   CalendarCheck,
   Compass,
   Film,
+  Globe,
   Home,
   LogOut,
   MessageCircle,
@@ -21,6 +22,7 @@ import { SmartImage } from '../ui/SmartImage';
 const NAV_ITEMS: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'feed', label: 'Feed', icon: Home },
   { id: 'explore', label: 'Connect', icon: Compass },
+  { id: 'world_map', label: 'World Map', icon: Globe },
   { id: 'reels', label: 'Reels', icon: Film },
   { id: 'hubs', label: 'Learning Hubs', icon: BookOpen },
   { id: 'messages', label: 'Chats & Live', icon: MessageCircle },

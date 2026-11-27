@@ -18,6 +18,7 @@ import { MessagesView } from './components/views/MessagesView';
 import { ProfileView } from './components/views/ProfileView';
 import { ReelsView } from './components/views/ReelsView';
 import { StudyProductivityView } from './components/views/StudyProductivityView';
+import { WorldSnapMapView } from './components/views/WorldSnapMapView';
 import { CampusProvider, useCampus } from './context/CampusContext';
 
 const CampusShell: React.FC = () => {
@@ -102,6 +103,7 @@ const CampusShell: React.FC = () => {
                   <Route path="/" element={<Navigate to="/feed" replace />} />
                   <Route path="/feed" element={<FeedView />} />
                   <Route path="/connect" element={<ExplorePeopleView />} />
+                  <Route path="/world-map" element={<WorldSnapMapView />} />
                   <Route path="/reels" element={<ReelsView />} />
                   <Route path="/hubs" element={<LearningHubsView />} />
                   <Route path="/messages" element={<MessagesView />} />

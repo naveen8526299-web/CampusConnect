@@ -5,6 +5,7 @@ export type VerificationStatus = 'pending_verification' | 'under_review' | 'appr
 export type NavTab =
   | 'feed'
   | 'explore'
+  | 'world_map'
   | 'reels'
   | 'hubs'
   | 'messages'
@@ -348,9 +349,12 @@ export interface NearbyPresence {
   collegeId: string;
   approxZone: string;
   approxCity: string;
+  approxCountry?: string;
   approxDistanceMeters: number;
   xPct: number;
   yPct: number;
+  worldX: number;
+  worldY: number;
   moodStatus: string;
   visibilityScope: SnapVisibilityMode;
   expiresAtLabel: string;

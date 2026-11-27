@@ -9,6 +9,7 @@ import {
   Edit3,
   EyeOff,
   Flame,
+  Globe,
   Hand,
   HeartHandshake,
   Lock,
@@ -46,6 +47,7 @@ const QUICK_MOODS = [
 export const ProfileView: React.FC = () => {
   const {
     currentUser,
+    setActiveTab,
     activeCollege,
     colleges,
     users,
@@ -372,7 +374,15 @@ export const ProfileView: React.FC = () => {
                       Share your approximate campus zone with Close Friends or same-college peers, or switch to Ghost Mode anytime.
                     </p>
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
+                  <button
+                    onClick={() => setActiveTab('world_map')}
+                    className="ig-btn-gradient flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-bold text-white"
+                  >
+                    <Globe className="h-3.5 w-3.5" />
+                    Open Full World Snap Map
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
                     {[
                       { id: 'ghost', label: 'Ghost Mode', icon: EyeOff },
                       { id: 'friends_only', label: 'Friends Only', icon: HeartHandshake },
@@ -398,7 +408,6 @@ export const ProfileView: React.FC = () => {
                       );
                     })}
                   </div>
-                </div>
 
                 {snapMode !== 'ghost' && (
                   <div className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-3">
