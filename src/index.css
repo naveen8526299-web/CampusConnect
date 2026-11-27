@@ -1,0 +1,118 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-display: 'Plus Jakarta Sans', 'Inter', sans-serif;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #060812;
+    color: #f1f5f9;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+/* 3D Spatial & Instagram-Grade Glassmorphic Surfaces */
+.perspective-1200 {
+  perspective: 1200px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.glass-3d {
+  background: linear-gradient(145deg, rgba(22, 27, 46, 0.78), rgba(11, 14, 27, 0.92));
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    0 20px 50px -15px rgba(0, 0, 0, 0.7),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.12),
+    inset 0 -1px 0 0 rgba(255, 255, 255, 0.03);
+}
+
+.glass-3d-subtle {
+  background: linear-gradient(155deg, rgba(24, 30, 52, 0.6), rgba(13, 17, 32, 0.8));
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow:
+    0 12px 32px -12px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+}
+
+.ig-story-ring {
+  background: conic-gradient(
+    from 210deg,
+    #feda75,
+    #fa7e1e,
+    #d62976,
+    #962fbf,
+    #4f5bd5,
+    #06b6d4,
+    #feda75
+  );
+}
+
+.ig-story-ring-seen {
+  background: linear-gradient(135deg, rgba(148, 163, 184, 0.4), rgba(71, 85, 105, 0.35));
+}
+
+.ig-gradient-text {
+  background: linear-gradient(135deg, #f472b6 0%, #a855f7 45%, #38bdf8 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.ig-btn-gradient {
+  background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 52%, #3b82f6 100%);
+  box-shadow: 0 8px 25px -6px rgba(168, 85, 247, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.ig-btn-gradient:hover {
+  filter: brightness(1.08);
+  box-shadow: 0 12px 30px -5px rgba(236, 72, 153, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+/* Custom Sleek Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.22);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(168, 85, 247, 0.45);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes floatSlow {
+  0%, 100% { transform: translateY(0px) rotateX(0deg); }
+  50% { transform: translateY(-6px) rotateX(2deg); }
+}
+
+.animate-float-3d {
+  animation: floatSlow 5s ease-in-out infinite;
+}

@@ -1,0 +1,620 @@
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import express from 'express';
+import cors from 'cors';
+import dotenv from 'dotenv';
+import { GoogleGenAI } from '@google/genai';
+
+dotenv.config();
+
+const app = express();
+const PORT = Number(process.env.PORT) || 3001;
+const AUTH_SECRET = process.env.AUTH_SECRET || 'campusverse-dev-secret-change-in-prod';
+const DB_PATH = path.resolve(process.cwd(), 'server', 'data', 'db.json');
+
+app.use(cors());
+app.use(express.json({ limit: '10mb' }));
+
+// Security hardening headers
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
+
+const geminiApiKey = process.env.GEMINI_API_KEY?.trim();
+const aiClient = geminiApiKey ? new GoogleGenAI({ apiKey: geminiApiKey }) : null;
+
+// ============================================================================
+// Crypto Utilities (Exported for Automated Tests)
+// ============================================================================
+export function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
+  const derived = crypto.scryptSync(String(password), salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+export function verifyPassword(password, storedHash) {
+  const [salt, keyHex] = String(storedHash || '').split(':');
+  if (!salt || !keyHex) return false;
+  const derived = crypto.scryptSync(String(password), salt, 64);
+  const keyBuf = Buffer.from(keyHex, 'hex');
+  if (derived.length !== keyBuf.length) return false;
+  return crypto.timingSafeEqual(derived, keyBuf);
+}
+
+export function signSessionToken(payload) {
+  const data = Buffer.from(JSON.stringify({ ...payload, exp: Date.now() + 86400_000 * 7 })).toString('base64url');
+  const sig = crypto.createHmac('sha256', AUTH_SECRET).update(data).digest('base64url');
+  return `${data}.${sig}`;
+}
+
+export function verifySessionToken(token) {
+  if (!token || !token.includes('.')) return null;
+  const [data, sig] = token.split('.');
+  const expected = crypto.createHmac('sha256', AUTH_SECRET).update(data).digest('base64url');
+  if (sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(data, 'base64url').toString('utf8'));
+    if (parsed.exp && Date.now() > parsed.exp) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function normalizePhone(phone) {
+  return String(phone || '').replace(/\D/g, '').slice(-10);
+}
+
+export function calculateAttendanceMetrics(attended, total, odHours = 0, requiredPct = 75) {
+  const safeTotal = Math.max(0, Number(total) || 0);
+  const effective = Math.max(0, Number(attended) || 0) + Math.max(0, Number(odHours) || 0);
+  const target = Math.min(99, Math.max(50, Number(requiredPct) || 75)) / 100;
+  if (safeTotal === 0) {
+    return { effective, pct: 100, safeBunks: 0, recoveryNeeded: 0, status: 'SAFE' };
+  }
+  const pct = Number(((effective / safeTotal) * 100).toFixed(1));
+  const safeBunks = Math.max(0, Math.floor(effective / target - safeTotal));
+  const recoveryNeeded =
+    effective / safeTotal >= target
+      ? 0
+      : Math.max(0, Math.ceil((target * safeTotal - effective) / (1 - target)));
+  const status = pct >= requiredPct + 5 ? 'SAFE' : pct >= requiredPct ? 'BORDERLINE' : 'AT_RISK';
+  return { effective, pct, safeBunks, recoveryNeeded, status };
+}
+
+// Sliding-window rate limiter
+const rateBuckets = new Map();
+function checkRateLimit(key, maxHits = 30, windowMs = 60_000) {
+  const now = Date.now();
+  const hits = (rateBuckets.get(key) || []).filter((t) => now - t < windowMs);
+  if (hits.length >= maxHits) return false;
+  hits.push(now);
+  rateBuckets.set(key, hits);
+  return true;
+}
+
+// ============================================================================
+// Durable File-Backed Store (Survives Server Restarts)
+// ============================================================================
+function createInitialStore() {
+  return {
+    authUsers: {
+      '9876543210': {
+        userId: 'usr-aarav',
+        phone: '9876543210',
+        passwordHash: hashPassword('Campus@123'),
+        role: 'student',
+        collegeId: 'col-horizon',
+        fullName: 'Aarav Menon',
+        handle: 'aarav.builds',
+        department: 'AI & DS',
+        degree: 'B.Tech',
+        academicYear: '3rd Year',
+        section: 'A',
+        rollNumber: 'NITH24AI018',
+        verificationStatus: 'approved',
+      },
+      '9876500001': {
+        userId: 'usr-dean-vikram',
+        phone: '9876500001',
+        passwordHash: hashPassword('Admin@123'),
+        role: 'college_admin',
+        collegeId: 'col-horizon',
+        fullName: 'Prof. Vikram Sethi',
+        handle: 'admin.horizon',
+        department: 'AI & DS',
+        verificationStatus: 'approved',
+      },
+      '9876500002': {
+        userId: 'usr-dr-meera',
+        phone: '9876500002',
+        passwordHash: hashPassword('Faculty@123'),
+        role: 'faculty',
+        collegeId: 'col-horizon',
+        fullName: 'Dr. Meera Krishnan',
+        handle: 'dr.meera.ai',
+        department: 'AI & DS',
+        verificationStatus: 'approved',
+      },
+      '9876500099': {
+        userId: 'usr-super-admin',
+        phone: '9876500099',
+        passwordHash: hashPassword('Super@123'),
+        role: 'super_admin',
+        collegeId: 'col-horizon',
+        fullName: 'Elena Roy',
+        handle: 'superadmin.cv',
+        department: 'Platform Trust & Governance',
+        verificationStatus: 'approved',
+      },
+    },
+    verifications: {},
+    auditTrail: [],
+  };
+}
+
+function loadStore() {
+  try {
+    if (fs.existsSync(DB_PATH)) {
+      const raw = JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
+      if (raw && raw.authUsers) return raw;
+    }
+  } catch {
+    // Re-seed if file corrupted
+  }
+  const initial = createInitialStore();
+  saveStore(initial);
+  return initial;
+}
+
+function saveStore(store) {
+  try {
+    fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+    const tmp = `${DB_PATH}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(store, null, 2), 'utf8');
+    fs.renameSync(tmp, DB_PATH);
+  } catch (err) {
+    console.error('Failed to persist store:', err?.message || err);
+  }
+}
+
+const store = loadStore();
+const otpStore = new Map();
+
+function sanitizePublicAccount(acc) {
+  return {
+    userId: acc.userId,
+    fullName: acc.fullName,
+    handle: acc.handle,
+    role: acc.role,
+    collegeId: acc.collegeId,
+    department: acc.department,
+    degree: acc.degree,
+    academicYear: acc.academicYear,
+    section: acc.section,
+    rollNumber: acc.rollNumber,
+    verificationStatus: acc.verificationStatus,
+  };
+}
+
+function recordAudit(collegeId, actorName, actorRole, action, targetResource) {
+  const entry = {
+    id: `aud-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    collegeId: collegeId || 'col-horizon',
+    actorName: actorName || 'System',
+    actorRole: actorRole || 'system',
+    action,
+    targetResource,
+    timestamp: new Date().toISOString(),
+  };
+  store.auditTrail.unshift(entry);
+  if (store.auditTrail.length > 200) store.auditTrail.pop();
+  saveStore(store);
+  return entry;
+}
+
+// ============================================================================
+// Authentication & Verified Student Registration Endpoints
+// ============================================================================
+app.post('/api/auth/request-otp', (req, res) => {
+  const phone = normalizePhone(req.body?.phone);
+  if (phone.length < 10) {
+    return res.status(400).json({ error: 'Enter a valid 10-digit mobile number.' });
+  }
+  if (!checkRateLimit(`otp:${phone}`, 10, 60_000)) {
+    return res.status(429).json({ error: 'Too many OTP requests. Please wait a minute.' });
+  }
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  otpStore.set(phone, { code, expiresAt: Date.now() + 5 * 60_000 });
+  recordAudit('platform', `••••${phone.slice(-4)}`, 'guest', 'OTP_REQUESTED', 'Mobile OTP verification');
+  return res.json({
+    sent: true,
+    expiresInSeconds: 300,
+    demoOtp: code,
+    message: 'OTP generated. Enter the 6-digit verification code.',
+  });
+});
+
+app.post('/api/auth/register', (req, res) => {
+  const {
+    phone: rawPhone,
+    otp,
+    password,
+    fullName,
+    handle,
+    collegeId,
+    department,
+    degree,
+    academicYear,
+    section,
+    rollNumber,
+    selfieDataUrl,
+    idFrontDataUrl,
+    idBackDataUrl,
+  } = req.body || {};
+
+  const phone = normalizePhone(rawPhone);
+  if (phone.length < 10) return res.status(400).json({ error: 'Valid 10-digit mobile number is required.' });
+  if (!password || String(password).length < 6) {
+    return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+  }
+  if (!fullName || !collegeId || !department) {
+    return res.status(400).json({ error: 'Full name, college, and department are required.' });
+  }
+  if (!selfieDataUrl || !idFrontDataUrl || !idBackDataUrl) {
+    return res.status(400).json({ error: 'Selfie, ID front, and ID back uploads are required for verification.' });
+  }
+
+  const storedOtp = otpStore.get(phone);
+  if (!storedOtp || storedOtp.expiresAt < Date.now() || storedOtp.code !== String(otp || '').trim()) {
+    return res.status(401).json({ error: 'Invalid or expired OTP code. Request a fresh OTP.' });
+  }
+
+  if (store.authUsers[phone]) {
+    return res.status(409).json({ error: 'An account with this mobile number already exists. Please sign in.' });
+  }
+
+  const userId = `usr-${Date.now()}`;
+  const cleanName = String(fullName).trim();
+  const cleanHandle = (handle || cleanName.split(' ')[0]).replace(/^@/, '').toLowerCase() + Math.floor(Math.random() * 90 + 10);
+
+  const account = {
+    userId,
+    phone,
+    passwordHash: hashPassword(String(password)),
+    role: 'student',
+    collegeId,
+    fullName: cleanName,
+    handle: cleanHandle,
+    department: String(department).trim(),
+    degree: String(degree || 'B.Tech').trim(),
+    academicYear: String(academicYear || '1st Year').trim(),
+    section: String(section || 'A').trim(),
+    rollNumber: String(rollNumber || 'PENDING').trim(),
+    verificationStatus: 'pending_verification',
+  };
+
+  store.authUsers[phone] = account;
+  otpStore.delete(phone);
+
+  // Store identity docs strictly inside private verification vault
+  store.verifications[userId] = {
+    id: `ver-${Date.now()}`,
+    userId,
+    collegeId,
+    fullName: account.fullName,
+    maskedPhone: `••••••${phone.slice(-4)}`,
+    department: account.department,
+    degree: account.degree,
+    academicYear: account.academicYear,
+    section: account.section,
+    rollNumber: account.rollNumber,
+    selfieDataUrl,
+    idFrontDataUrl,
+    idBackDataUrl,
+    status: 'pending_verification',
+    submittedAt: new Date().toISOString(),
+  };
+
+  saveStore(store);
+  recordAudit(collegeId, account.fullName, 'student', 'SUBMITTED_ID_VERIFICATION', `${account.department} • ${account.rollNumber}`);
+
+  const token = signSessionToken({ userId, phone, role: 'student', collegeId });
+  return res.status(201).json({
+    token,
+    user: sanitizePublicAccount(account),
+  });
+});
+
+app.post('/api/auth/login', (req, res) => {
+  const phone = normalizePhone(req.body?.phone);
+  const password = String(req.body?.password || '');
+  const otp = String(req.body?.otp || '').trim();
+
+  if (!checkRateLimit(`login:${phone}`, 25, 60_000)) {
+    return res.status(429).json({ error: 'Too many login attempts. Please wait a minute.' });
+  }
+
+  const account = store.authUsers[phone];
+  if (!account || !verifyPassword(password, account.passwordHash)) {
+    recordAudit('platform', phone ? `••••${phone.slice(-4)}` : 'unknown', 'guest', 'LOGIN_FAILED', 'Invalid mobile or password');
+    return res.status(401).json({ error: 'Invalid mobile number or password.' });
+  }
+
+  if (otp) {
+    const storedOtp = otpStore.get(phone);
+    if (!storedOtp || storedOtp.expiresAt < Date.now() || storedOtp.code !== otp) {
+      return res.status(401).json({ error: 'Invalid or expired OTP verification code.' });
+    }
+    otpStore.delete(phone);
+  }
+
+  const token = signSessionToken({
+    userId: account.userId,
+    phone: account.phone,
+    role: account.role,
+    collegeId: account.collegeId,
+  });
+
+  recordAudit(account.collegeId, account.fullName, account.role, 'AUTH_LOGIN_SUCCESS', 'Signed session issued');
+  return res.json({ token, user: sanitizePublicAccount(account) });
+});
+
+app.get('/api/auth/session', (req, res) => {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  const session = verifySessionToken(token);
+  if (!session) return res.status(401).json({ error: 'Invalid or expired session.' });
+  const account = Object.values(store.authUsers).find((u) => u.userId === session.userId);
+  if (!account) return res.status(404).json({ error: 'User no longer exists.' });
+  return res.json({ user: sanitizePublicAccount(account) });
+});
+
+app.post('/api/admin/verifications/:userId/review', (req, res) => {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  const session = verifySessionToken(token);
+  const actorRole = session?.role || req.body?.actorRole;
+  const actorCollegeId = session?.collegeId || req.body?.actorCollegeId;
+
+  if (!['college_admin', 'hod', 'admin', 'principal', 'super_admin'].includes(actorRole)) {
+    return res.status(403).json({ error: 'Only authorized college or platform admins can verify students.' });
+  }
+
+  const { userId } = req.params;
+  const { status, reason } = req.body || {};
+  if (!['under_review', 'approved', 'rejected'].includes(status)) {
+    return res.status(400).json({ error: 'Invalid verification status.' });
+  }
+
+  const vaultItem = store.verifications[userId];
+  if (vaultItem && actorRole !== 'super_admin' && vaultItem.collegeId !== actorCollegeId) {
+    return res.status(403).json({ error: 'Tenant isolation: cannot review students from another college.' });
+  }
+
+  if (vaultItem) {
+    vaultItem.status = status;
+    vaultItem.rejectionReason = status === 'rejected' ? reason || 'Please upload a clearer ID card.' : undefined;
+  }
+  for (const acc of Object.values(store.authUsers)) {
+    if (acc.userId === userId) {
+      acc.verificationStatus = status;
+    }
+  }
+  saveStore(store);
+
+  recordAudit(
+    actorCollegeId || 'col-horizon',
+    session?.userId || 'Admin',
+    actorRole,
+    `VERIFICATION_${status.toUpperCase()}`,
+    `Student ${userId}`
+  );
+
+  return res.json({ ok: true, userId, status });
+});
+
+// ============================================================================
+// Gemini AI Campus Learning & Hackathon Assistant
+// ============================================================================
+function extractInteractionText(interaction) {
+  if (!interaction) return '';
+  if (typeof interaction.output_text === 'string' && interaction.output_text.trim()) {
+    return interaction.output_text.trim();
+  }
+  if (Array.isArray(interaction.steps)) {
+    const texts = [];
+    for (const step of interaction.steps) {
+      if (step?.type === 'model_output' && Array.isArray(step.content)) {
+        for (const item of step.content) {
+          if (item?.type === 'text' && typeof item.text === 'string') {
+            texts.push(item.text);
+          }
+        }
+      }
+    }
+    if (texts.length > 0) return texts.join('\n').trim();
+  }
+  return '';
+}
+
+function buildCampusFallbackResponse(mode, prompt, context = {}) {
+  const collegeName = context.collegeName || 'your campus';
+  const userName = context.userName || 'Student';
+  const lower = (prompt || '').toLowerCase();
+
+  switch (mode) {
+    case 'hackathon_problem':
+    case 'hackathon':
+      return [
+        `### Gemini Hackathon Problem Analyzer & Roadmap`,
+        `- **Core Problem Identified:** ${prompt.slice(0, 140)}${prompt.length > 140 ? '...' : ''}`,
+        `- **Recommended Tech Stack:** React + TypeScript + Tailwind (Frontend), Node.js + Express (Secure API), PostgreSQL/Supabase (RLS), and Gemini 4 Hydrogen.`,
+        `- **Suggested MVP Scope:** Focus on 1 core end-to-end user workflow with live demo data, clear privacy indicators, and measurable impact.`,
+        `- **Recommended 4-Role Squad:** Frontend/3D Architect, Backend/Database Engineer, AI/ML Integrator, and Presenter/UX Lead.`,
+        `- **48-Hour Roadmap:** Hours 0-6 Schema & API -> Hours 6-24 Core MVP -> Hours 24-38 Integration & Tests -> Hours 38-48 Demo & Pitch.`,
+      ].join('\n');
+
+    case 'quiz_generate':
+      return [
+        `### Gemini Practice Quiz Preview (${prompt.slice(0, 60)})`,
+        `- **Q1:** What is the primary security reason CampusVerse keeps Gemini API keys on the Node.js backend? **Answer:** To prevent exposing secret credentials in client browser bundles.`,
+        `- **Q2:** Which database mechanism ensures students in College A cannot query private attendance records of College B? **Answer:** Tenant-aware Row-Level Security (RLS) policies.`,
+        `- **Q3:** In AttendanceGuard, if a student has 24/32 classes (75%), how many safe bunks remain? **Answer:** 0 safe bunks — skipping the next class drops below 75%.`,
+      ].join('\n');
+
+    case 'summarize_notices':
+      return [
+        `### AI Campus Notice Digest (${collegeName})`,
+        `- **Immediate Priority:** Check OD reconciliation deadlines and upcoming practical exam hall-ticket rules.`,
+        `- **Workshops & Hackathons:** Inter-college registrations and AI workshops close soon; verify department eligibility.`,
+        `- **Campus Safety:** Night labs and shuttle loops are active with optional opt-in check-ins.`,
+      ].join('\n');
+
+    case 'study_plan':
+      return [
+        `### Personalized Study Schedule for ${userName}`,
+        `- **Session 1 (45m):** Core concept breakdown + active recall notes on ${prompt || 'priority topic'}.`,
+        `- **Session 2 (30m):** Solve 3 coding/exam problems without looking at solutions.`,
+        `- **Session 3 (15m):** Quick self-quiz and error log review before sleep.`,
+      ].join('\n');
+
+    case 'code':
+      return [
+        `### Code & Debugging Guidance`,
+        `- Break "${prompt.slice(0, 80)}" into small pure functions with explicit TypeScript interfaces.`,
+        `- Validate user roles and tenant college_id on every server mutation before writing to PostgreSQL.`,
+        `- Use parameterized queries and avoid exposing sensitive verification paths in public endpoints.`,
+      ].join('\n');
+
+    case 'resume':
+      return [
+        `### Portfolio & Presentation Boost`,
+        `- Quantify your impact (users served, latency reduced, or hackathon ranking achieved).`,
+        `- Link GitHub repositories, live demos, and role responsibilities cleanly under each project.`,
+      ].join('\n');
+
+    default:
+      if (lower.includes('attendance') || lower.includes('75')) {
+        return `### AttendanceGuard AI Insight\nOfficial attendance can only be updated by authorized Faculty/Admins. Use the **What-If Safe-Bunk Simulator** inside AttendanceGuard to plan safe absences without risking your 75% hall-ticket eligibility.`;
+      }
+      return [
+        `### Gemini Campus Learning Assistant (${collegeName})`,
+        `- **Concept Breakdown:** ${prompt || 'Ask any academic, coding, or project planning question.'}`,
+        `- **Study Tip:** Test yourself with a 3-question quiz in **Study & Quizzes** or discuss with peers in a **Learning Hub**.`,
+        `- **AI Verification Note:** Always cross-check AI suggestions with your faculty syllabus and course textbooks.`,
+      ].join('\n');
+  }
+}
+
+app.get('/api/health', (_req, res) => {
+  res.json({
+    status: 'ok',
+    service: 'CampusVerse Secure API',
+    geminiConfigured: Boolean(aiClient),
+    model: 'gemini-4-hydrogen',
+    authUsersCount: Object.keys(store.authUsers).length,
+    timestamp: new Date().toISOString(),
+  });
+});
+
+app.post('/api/ai/assist', async (req, res) => {
+  const { prompt, mode = 'general', previousInteractionId, context = {} } = req.body || {};
+  if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {
+    return res.status(400).json({ error: 'Prompt is required.' });
+  }
+
+  const systemInstruction = [
+    'You are Gemini Campus Assistant inside CampusVerse, a student-first educational networking and learning platform.',
+    'Keep explanations clear, accurate, educational, and structured with concise bullet points.',
+    'Remind students to verify academic claims with course materials. Never fabricate official records.',
+    `Mode: ${mode}.`,
+    context.collegeName ? `Institution: ${context.collegeName}.` : '',
+    context.department ? `Department: ${context.department}.` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  if (aiClient) {
+    try {
+      const payload = {
+        model: 'gemini-4-hydrogen',
+        input: prompt.trim(),
+        system_instruction: systemInstruction,
+        store: true,
+      };
+      if (previousInteractionId) {
+        payload.previous_interaction_id = previousInteractionId;
+      }
+      const interaction = await aiClient.interactions.create(payload);
+      const reply = extractInteractionText(interaction) || 'No text output returned from Gemini.';
+      return res.json({
+        reply,
+        interactionId: interaction.id || null,
+        model: 'gemini-4-hydrogen',
+        live: true,
+        isAiGenerated: true,
+        privacyNotice: 'AI-generated content — verify with course syllabus. Private chats and ID docs are never sent without consent.',
+      });
+    } catch (error) {
+      console.error('Gemini API error, using CampusVerse fallback:', error?.message || error);
+    }
+  }
+
+  return res.json({
+    reply: buildCampusFallbackResponse(mode, prompt.trim(), context),
+    interactionId: null,
+    model: 'gemini-4-hydrogen (local-preview)',
+    live: false,
+    isAiGenerated: true,
+    privacyNotice: 'AI-generated preview response — verify with course materials. Configure GEMINI_API_KEY in .env for live responses.',
+  });
+});
+
+app.post('/api/attendance/predict', (req, res) => {
+  const { attended = 0, total = 0, od = 0, requiredPct = 75 } = req.body || {};
+  return res.json(calculateAttendanceMetrics(attended, total, od, requiredPct));
+});
+
+app.post('/api/audit', (req, res) => {
+  const { collegeId, actorName, actorRole, action, targetResource } = req.body || {};
+  const entry = recordAudit(collegeId, actorName, actorRole, action, targetResource);
+  return res.status(201).json(entry);
+});
+
+app.get('/api/audit', (_req, res) => {
+  res.json(store.auditTrail);
+});
+
+// Serve built React frontend (dist/) in production deployments
+const distDir = path.resolve(process.cwd(), 'dist');
+if (fs.existsSync(distDir)) {
+  app.use(express.static(distDir));
+  app.get(/^(?!\/api).*/, (_req, res) => {
+    res.sendFile(path.join(distDir, 'index.html'));
+  });
+}
+
+// Safe global error handler so malformed requests never crash the API server
+app.use((err, _req, res, _next) => {
+  console.error('Server error:', err?.message || err);
+  res.status(err?.status || 500).json({ error: 'Internal server error. Please try again.' });
+});
+
+export { app };
+
+const isMainModule =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+
+if (isMainModule) {
+  const host = process.env.HOST || (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1');
+  app.listen(PORT, host, () => {
+    console.log(`CampusVerse Secure API running on http://${host}:${PORT}`);
+  });
+}

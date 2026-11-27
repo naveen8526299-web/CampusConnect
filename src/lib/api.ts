@@ -1,0 +1,152 @@
+export interface AiAssistResponse {
+  reply: string;
+  interactionId: string | null;
+  model: string;
+  live: boolean;
+  isAiGenerated: boolean;
+  privacyNotice: string;
+}
+
+export async function requestOtpApi(phone: string): Promise<{ sent: boolean; demoOtp?: string; error?: string }> {
+  try {
+    const res = await fetch('/api/auth/request-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone }),
+    });
+    const data = await res.json();
+    if (!res.ok) return { sent: false, error: data.error || 'Failed to send OTP' };
+    return data;
+  } catch {
+    const fallbackOtp = String(Math.floor(100000 + Math.random() * 900000));
+    return { sent: true, demoOtp: fallbackOtp };
+  }
+}
+
+export interface AuthUserSummary {
+  userId: string;
+  fullName: string;
+  handle?: string;
+  role: string;
+  collegeId: string;
+  department?: string;
+  degree?: string;
+  academicYear?: string;
+  section?: string;
+  rollNumber?: string;
+  verificationStatus: string;
+}
+
+export async function loginWithPhoneApi(phone: string, password: string, otp?: string) {
+  const res = await fetch('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ phone, password, otp }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Login failed');
+  return data as { token: string; user: AuthUserSummary };
+}
+
+export async function registerVerifiedStudentApi(payload: {
+  phone: string;
+  otp: string;
+  password: string;
+  fullName: string;
+  handle?: string;
+  collegeId: string;
+  department: string;
+  degree: string;
+  academicYear: string;
+  section: string;
+  rollNumber: string;
+  selfieDataUrl: string;
+  idFrontDataUrl: string;
+  idBackDataUrl: string;
+}) {
+  const res = await fetch('/api/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Registration failed');
+  return data as { token: string; user: AuthUserSummary };
+}
+
+export async function reviewVerificationApi(
+  userId: string,
+  status: 'under_review' | 'approved' | 'rejected',
+  reason: string | undefined,
+  actorRole: string,
+  actorCollegeId: string,
+  token?: string | null
+) {
+  try {
+    await fetch(`/api/admin/verifications/${userId}/review`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ status, reason, actorRole, actorCollegeId }),
+    });
+  } catch {
+    // Local context updates state as well
+  }
+}
+
+export async function askGeminiAssistant(params: {
+  prompt: string;
+  mode: string;
+  previousInteractionId?: string | null;
+  context?: {
+    collegeName?: string;
+    department?: string;
+    userName?: string;
+  };
+}): Promise<AiAssistResponse> {
+  try {
+    const response = await fetch('/api/ai/assist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    return await response.json();
+  } catch {
+    return {
+      reply: [
+        `### Gemini Campus Assistant (Offline Preview)`,
+        `Got your request: **"${params.prompt}"**`,
+        `- **Mode:** \`${params.mode}\``,
+        `- Start the Node.js backend (\`npm run dev\`) and add \`GEMINI_API_KEY\` in \`.env\` for live **Gemini 4 Hydrogen** responses.`,
+      ].join('\n'),
+      interactionId: null,
+      model: 'gemini-4-hydrogen (client-fallback)',
+      live: false,
+      isAiGenerated: true,
+      privacyNotice: 'AI-generated preview response. Run backend server for live Gemini API.',
+    };
+  }
+}
+
+export async function logInstitutionalAudit(payload: {
+  collegeId: string;
+  actorName: string;
+  actorRole: string;
+  action: string;
+  targetResource: string;
+}) {
+  try {
+    await fetch('/api/audit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // Local state preserves audit trail
+  }
+}

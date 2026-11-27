@@ -1,0 +1,352 @@
+export type UserRole = 'student' | 'faculty' | 'hod' | 'college_admin' | 'super_admin';
+
+export type VerificationStatus = 'pending_verification' | 'under_review' | 'approved' | 'rejected';
+
+export type NavTab =
+  | 'feed'
+  | 'explore'
+  | 'reels'
+  | 'hubs'
+  | 'messages'
+  | 'hackathons'
+  | 'study'
+  | 'attendance'
+  | 'campus_hub'
+  | 'gemini_ai'
+  | 'profile';
+
+export interface College {
+  id: string;
+  code: string;
+  name: string;
+  shortName: string;
+  city: string;
+  domain: string;
+  verified: boolean;
+  accentGradient: string;
+  departments: string[];
+  studentsCount: number;
+  facultyCount: number;
+}
+
+export interface PrivacySettings {
+  showEmail: boolean;
+  showPhone: boolean;
+  showAttendance: boolean;
+  showLocation: boolean;
+  allowCrossCollegeConnect: boolean;
+  showProjectsPublicly: boolean;
+}
+
+export interface ProjectItem {
+  id: string;
+  title: string;
+  summary: string;
+  techStack: string[];
+  badge?: string;
+  repoUrl?: string;
+}
+
+export interface CampusUser {
+  id: string;
+  collegeId: string;
+  role: UserRole;
+  verificationStatus: VerificationStatus;
+  fullName: string;
+  handle: string;
+  avatarUrl: string;
+  coverGradient: string;
+  department: string;
+  degree?: string;
+  academicYear?: string;
+  section?: string;
+  rollNumber?: string;
+  designation?: string;
+  qualifications?: string;
+  subjectsHandled?: string[];
+  researchInterests?: string[];
+  mentorshipAvailable?: boolean;
+  bio: string;
+  skills: string[];
+  interests: string[];
+  internshipInterests: string[];
+  certifications: string[];
+  githubUrl?: string;
+  linkedinUrl?: string;
+  portfolioUrl?: string;
+  hackathonCount: number;
+  projects: ProjectItem[];
+  openToHackathons: boolean;
+  verified: boolean;
+  followersCount: number;
+  followingCount: number;
+  isOnline: boolean;
+  xp: number;
+  coins: number;
+  level: number;
+  privacy: PrivacySettings;
+}
+
+export interface VerificationSubmission {
+  id: string;
+  userId: string;
+  collegeId: string;
+  fullName: string;
+  maskedPhone: string;
+  department: string;
+  degree: string;
+  academicYear: string;
+  section: string;
+  rollNumber: string;
+  selfieDataUrl: string;
+  idFrontDataUrl: string;
+  idBackDataUrl: string;
+  status: VerificationStatus;
+  rejectionReason?: string;
+  submittedAt: string;
+}
+
+export interface StoryItem {
+  id: string;
+  authorId: string;
+  collegeId: string;
+  title: string;
+  subtitle: string;
+  mediaUrl: string;
+  category: 'campus_life' | 'hackathon' | 'lab_demo' | 'club_event' | 'achievement';
+  timestamp: string;
+  seen?: boolean;
+  isHighlight?: boolean;
+}
+
+export interface PostComment {
+  id: string;
+  authorId: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface FeedPost {
+  id: string;
+  authorId: string;
+  collegeId: string;
+  postType: 'photo' | 'reel' | 'project' | 'achievement' | 'article';
+  caption: string;
+  mediaUrl: string;
+  videoDuration?: string;
+  projectTitle?: string;
+  repoUrl?: string;
+  tags: string[];
+  visibility: 'public_cross_college' | 'campus_only' | 'department_only';
+  likes: number;
+  likedByMe?: boolean;
+  savedByMe?: boolean;
+  reported?: boolean;
+  comments: PostComment[];
+  createdAt: string;
+  locationLabel?: string;
+}
+
+export interface HubMessage {
+  id: string;
+  channel: string;
+  authorId: string;
+  body: string;
+  timestamp: string;
+}
+
+export interface HubPoll {
+  id: string;
+  question: string;
+  options: { id: string; label: string; votes: number }[];
+  votedOptionId?: string;
+}
+
+export interface HubTask {
+  id: string;
+  title: string;
+  assignee: string;
+  status: 'todo' | 'doing' | 'done';
+}
+
+export interface LearningHub {
+  id: string;
+  collegeId?: string;
+  creatorId: string;
+  name: string;
+  category: string;
+  accessType: 'public' | 'private' | 'invite_only';
+  description: string;
+  accentGradient: string;
+  memberIds: string[];
+  channels: string[];
+  resources: { id: string; title: string; type: 'PDF' | 'Code' | 'Notes' | 'Link' }[];
+  messages: HubMessage[];
+  poll: HubPoll;
+  tasks: HubTask[];
+}
+
+export interface SubjectAttendance {
+  id: string;
+  code: string;
+  name: string;
+  facultyName: string;
+  attended: number;
+  total: number;
+  odHours: number;
+  requiredPct: number;
+  weeklyTrend: number[];
+}
+
+export interface ODRequest {
+  id: string;
+  studentId: string;
+  studentName: string;
+  collegeId: string;
+  subjectCode: string;
+  eventName: string;
+  eventDate: string;
+  hours: number;
+  status: 'pending' | 'approved' | 'rejected';
+}
+
+export interface Announcement {
+  id: string;
+  collegeId: string;
+  authorName: string;
+  authorRole: UserRole;
+  title: string;
+  body: string;
+  category: 'college' | 'department' | 'year' | 'faculty' | 'holiday' | 'emergency' | 'exam' | 'workshop';
+  targetDepartment?: string;
+  targetYear?: string;
+  pinned?: boolean;
+  createdAt: string;
+}
+
+export interface HackathonApplication {
+  id: string;
+  applicantId: string;
+  rolePitch: string;
+  status: 'pending' | 'accepted' | 'declined';
+  createdAt: string;
+}
+
+export interface HackathonMilestone {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
+export interface HackathonTeam {
+  id: string;
+  creatorId: string;
+  collegeId: string;
+  title: string;
+  hackathonName: string;
+  pitch: string;
+  requiredSkills: string[];
+  rolesNeeded: string[];
+  memberIds: string[];
+  maxMembers: number;
+  crossCollegeOpen: boolean;
+  deadline: string;
+  prizePool: string;
+  milestones: HackathonMilestone[];
+  applications: HackathonApplication[];
+}
+
+export interface HackathonEventListing {
+  id: string;
+  name: string;
+  theme: string;
+  dateLabel: string;
+  location: string;
+  eligibility: string;
+  prizePool: string;
+  saved?: boolean;
+}
+
+export interface AcademicReminder {
+  id: string;
+  title: string;
+  category: 'assignment' | 'project' | 'hackathon' | 'exam' | 'lab' | 'meeting';
+  dueDate: string;
+  completed: boolean;
+}
+
+export interface QuizQuestion {
+  id: string;
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+}
+
+export interface CampusQuiz {
+  id: string;
+  title: string;
+  topic: string;
+  durationMinutes: number;
+  questions: QuizQuestion[];
+  lastScore?: string;
+}
+
+export interface DirectMessage {
+  id: string;
+  threadId: string;
+  senderId: string;
+  body: string;
+  attachment?: { name: string; kind: 'code' | 'pdf' | 'image' };
+  reactions?: string[];
+  pinned?: boolean;
+  createdAt: string;
+}
+
+export interface MessageThread {
+  id: string;
+  type: 'direct' | 'squad' | 'class_group';
+  title: string;
+  participantIds: string[];
+  teamId?: string;
+  unreadCount: number;
+  lastActivity: string;
+  muted?: boolean;
+}
+
+export interface SafetyCheckIn {
+  id: string;
+  userId: string;
+  collegeId: string;
+  zoneName: string;
+  xPct: number;
+  yPct: number;
+  isEmergency: boolean;
+  sharedWithIds: string[];
+  expiresAtLabel: string;
+  active: boolean;
+}
+
+export interface CampusOpportunity {
+  id: string;
+  collegeId: string;
+  title: string;
+  category: 'tech_club' | 'cultural_club' | 'sports' | 'workshop' | 'internship' | 'placement' | 'competition';
+  organizer: string;
+  dateLabel: string;
+  location: string;
+  description: string;
+  spotsLeft?: number;
+  registered?: boolean;
+  certificateIncluded?: boolean;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  collegeId: string;
+  actorName: string;
+  actorRole: UserRole | 'guest' | 'system';
+  action: string;
+  targetResource: string;
+  timestamp: string;
+}

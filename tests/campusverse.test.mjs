@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { after, before, describe, it } from 'node:test';
+import {
+  app,
+  calculateAttendanceMetrics,
+  hashPassword,
+  normalizePhone,
+  signSessionToken,
+  verifyPassword,
+  verifySessionToken,
+} from '../server/index.js';
+
+let server;
+let baseUrl;
+
+before(async () => {
+  await new Promise((resolve) => {
+    server = http.createServer(app);
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      baseUrl = `http://127.0.0.1:${addr.port}`;
+      resolve();
+    });
+  });
+});
+
+after(async () => {
+  if (server) {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+describe('CampusVerse Security & Crypto', () => {
+  it('hashes and verifies passwords with per-user scrypt salts', () => {
+    const h1 = hashPassword('Campus@2026');
+    const h2 = hashPassword('Campus@2026');
+    assert.notEqual(h1, h2);
+    assert.equal(verifyPassword('Campus@2026', h1), true);
+    assert.equal(verifyPassword('WrongPass', h1), false);
+  });
+
+  it('signs and verifies session tokens and rejects tampered tokens', () => {
+    const token = signSessionToken({ userId: 'usr-1', role: 'student', collegeId: 'col-horizon' });
+    const parsed = verifySessionToken(token);
+    assert.equal(parsed?.userId, 'usr-1');
+    assert.equal(verifySessionToken(`${token}tamper`), null);
+  });
+
+  it('normalizes formatted phone numbers cleanly', () => {
+    assert.equal(normalizePhone('+91 98765-43210'), '9876543210');
+  });
+});
+
+describe('AttendanceGuard 75% Math', () => {
+  it('handles zero classes cleanly', () => {
+    const m = calculateAttendanceMetrics(0, 0, 0, 75);
+    assert.equal(m.pct, 100);
+    assert.equal(m.status, 'SAFE');
+  });
+
+  it('computes safe bunks above 75%', () => {
+    const m = calculateAttendanceMetrics(34, 40, 2, 75);
+    assert.equal(m.pct, 90);
+    assert.equal(m.safeBunks, 8);
+    assert.equal(m.recoveryNeeded, 0);
+  });
+
+  it('computes recovery classes needed below 75%', () => {
+    const m = calculateAttendanceMetrics(20, 30, 1, 75);
+    assert.equal(m.pct, 70);
+    assert.equal(m.safeBunks, 0);
+    assert.equal(m.recoveryNeeded, 6);
+    assert.equal(m.status, 'AT_RISK');
+  });
+});
+
+describe('Auth, Tenant Isolation & AI API Integration', () => {
+  it('logs in via phone + password and excludes passwordHash and ID docs', async () => {
+    const res = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: '9876543210', password: 'Campus@123' }),
+    });
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.ok(data.token);
+    assert.equal(data.user.userId, 'usr-aarav');
+    assert.equal(data.user.passwordHash, undefined);
+    assert.equal(data.user.idFrontDataUrl, undefined);
+
+    const sessRes = await fetch(`${baseUrl}/api/auth/session`, {
+      headers: { Authorization: `Bearer ${data.token}` },
+    });
+    assert.equal(sessRes.status, 200);
+  });
+
+  it('registers a verified student with OTP + selfie + ID front/back and blocks cross-college admin review', async () => {
+    const uniquePhone = `99${String(Date.now()).slice(-8)}`;
+    const otpRes = await fetch(`${baseUrl}/api/auth/request-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: uniquePhone }),
+    });
+    assert.equal(otpRes.status, 200);
+    const { demoOtp } = await otpRes.json();
+
+    const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        phone: uniquePhone,
+        otp: demoOtp,
+        password: 'MySecretPassword1!',
+        fullName: 'Test Student',
+        collegeId: 'col-horizon',
+        department: 'CSE',
+        degree: 'B.Tech',
+        academicYear: '2nd Year',
+        section: 'A',
+        rollNumber: 'NITH25TEST1',
+        selfieDataUrl: 'data:image/jpeg;base64,testselfie',
+        idFrontDataUrl: 'data:image/jpeg;base64,testfront',
+        idBackDataUrl: 'data:image/jpeg;base64,testback',
+      }),
+    });
+    assert.equal(regRes.status, 201);
+    const regData = await regRes.json();
+    assert.equal(regData.user.verificationStatus, 'pending_verification');
+    assert.equal(regData.user.selfieDataUrl, undefined);
+
+    // Cross-college admin (col-aurora) must be rejected with 403
+    const crossReview = await fetch(`${baseUrl}/api/admin/verifications/${regData.user.userId}/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        status: 'approved',
+        actorRole: 'college_admin',
+        actorCollegeId: 'col-aurora',
+      }),
+    });
+    assert.equal(crossReview.status, 403);
+
+    // Same-college admin (col-horizon) succeeds
+    const validReview = await fetch(`${baseUrl}/api/admin/verifications/${regData.user.userId}/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        status: 'approved',
+        actorRole: 'college_admin',
+        actorCollegeId: 'col-horizon',
+      }),
+    });
+    assert.equal(validReview.status, 200);
+  });
+
+  it('rejects empty Gemini prompt and handles valid prompt gracefully', async () => {
+    const badRes = await fetch(`${baseUrl}/api/ai/assist`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: '   ' }),
+    });
+    assert.equal(badRes.status, 400);
+
+    const okRes = await fetch(`${baseUrl}/api/ai/assist`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'hackathon_problem', prompt: 'Campus waste sorting IoT bin' }),
+    });
+    assert.equal(okRes.status, 200);
+    const okData = await okRes.json();
+    assert.equal(okData.isAiGenerated, true);
+    assert.ok(okData.reply.length > 20);
+  });
+});

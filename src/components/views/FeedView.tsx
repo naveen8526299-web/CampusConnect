@@ -1,0 +1,559 @@
+import React, { useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  BadgeCheck,
+  Bookmark,
+  Flag,
+  Heart,
+  MapPin,
+  MessageCircle,
+  Play,
+  Plus,
+  Send,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  UserCheck,
+  UserPlus,
+} from 'lucide-react';
+import { useCampus } from '../../context/CampusContext';
+import { SmartImage } from '../ui/SmartImage';
+import { Tilt3DCard } from '../ui/Tilt3DCard';
+
+export const FeedView: React.FC = () => {
+  const {
+    stories,
+    setViewingStoryId,
+    posts,
+    users,
+    colleges,
+    currentUser,
+    activeCollege,
+    connectedUserIds,
+    toggleConnectUser,
+    toggleLikePost,
+    toggleSavePost,
+    reportPost,
+    addComment,
+    openDirectChatWithUser,
+    setIsCreateModalOpen,
+    setActiveTab,
+    subjects,
+    announcements,
+  } = useCampus();
+
+  const [feedFilter, setFeedFilter] = useState<'all' | 'campus' | 'projects' | 'reels'>('all');
+  const [commentInputs, setCommentInputs] = useState<Record<string, string>>({});
+  const [expandedComments, setExpandedComments] = useState<Record<string, boolean>>({});
+  const [burstPostId, setBurstPostId] = useState<string | null>(null);
+
+  const visiblePosts = posts.filter((post) => {
+    if (post.visibility === 'campus_only' && post.collegeId !== activeCollege.id) return false;
+    if (feedFilter === 'campus') return post.collegeId === activeCollege.id;
+    if (feedFilter === 'projects') return post.postType === 'project' || post.postType === 'achievement';
+    if (feedFilter === 'reels') return post.postType === 'reel';
+    return true;
+  });
+
+  const suggestedPeers = users.filter((u) => u.id !== currentUser.id).slice(0, 4);
+
+  const totalAttended = subjects.reduce((s, x) => s + x.attended + x.odHours, 0);
+  const totalClasses = subjects.reduce((s, x) => s + x.total, 0);
+  const overallPct = totalClasses > 0 ? Math.round((totalAttended / totalClasses) * 100) : 100;
+
+  const pinnedNotice =
+    announcements.find((a) => a.collegeId === activeCollege.id && a.pinned) ||
+    announcements.find((a) => a.collegeId === activeCollege.id) ||
+    announcements[0];
+
+  const handleDoubleTap = (postId: string) => {
+    toggleLikePost(postId, true);
+    setBurstPostId(postId);
+    setTimeout(() => setBurstPostId(null), 700);
+  };
+
+  return (
+    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-7 xl:grid-cols-12">
+      {/* Main Instagram-Style Feed Column */}
+      <div className="space-y-6 xl:col-span-8">
+        {/* Stories Rail */}
+        <div className="glass-3d-subtle rounded-3xl p-4">
+          <div className="no-scrollbar flex items-center gap-4 overflow-x-auto pb-1">
+            {/* Add Your Story */}
+            <button
+              onClick={() => setIsCreateModalOpen(true)}
+              className="group flex shrink-0 flex-col items-center gap-1.5"
+            >
+              <div className="relative flex h-16 w-16 items-center justify-center rounded-full border-2 border-dashed border-fuchsia-400/60 bg-slate-900/80 transition group-hover:scale-105 group-hover:border-fuchsia-400">
+                <SmartImage
+                  src={currentUser.avatarUrl}
+                  alt={currentUser.fullName}
+                  className="h-14 w-14 rounded-full object-cover opacity-75"
+                />
+                <span className="ig-btn-gradient absolute -bottom-0.5 -right-0.5 flex h-6 w-6 items-center justify-center rounded-full ring-2 ring-[#070a14]">
+                  <Plus className="h-3.5 w-3.5 text-white" />
+                </span>
+              </div>
+              <span className="max-w-[68px] truncate text-[11px] font-medium text-slate-300">
+                Your Story
+              </span>
+            </button>
+
+            {stories.map((story) => {
+              const author = users.find((u) => u.id === story.authorId);
+              const col = colleges.find((c) => c.id === story.collegeId);
+              if (!author) return null;
+              return (
+                <button
+                  key={story.id}
+                  onClick={() => setViewingStoryId(story.id)}
+                  className="group flex shrink-0 flex-col items-center gap-1.5"
+                >
+                  <div
+                    className={`rounded-full p-[2.5px] transition-transform duration-200 group-hover:scale-105 ${
+                      story.seen ? 'ig-story-ring-seen' : 'ig-story-ring shadow-lg shadow-fuchsia-500/20'
+                    }`}
+                  >
+                    <div className="rounded-full bg-[#070a14] p-[2px]">
+                      <SmartImage
+                        src={author.avatarUrl}
+                        alt={author.fullName}
+                        className="h-14 w-14 rounded-full object-cover"
+                      />
+                    </div>
+                  </div>
+                  <span className="max-w-[74px] truncate text-[11px] font-medium text-slate-200">
+                    {author.fullName.split(' ')[0]}
+                    <span className="ml-1 text-[9px] text-cyan-400">{col?.code}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Feed Filter Pills */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-2">
+            {[
+              { id: 'all', label: 'All Campuses' },
+              { id: 'campus', label: `${activeCollege.shortName} Only` },
+              { id: 'projects', label: 'Projects & Wins' },
+              { id: 'reels', label: 'Campus Reels' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setFeedFilter(tab.id as typeof feedFilter)}
+                className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                  feedFilter === tab.id
+                    ? 'ig-btn-gradient text-white'
+                    : 'border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            onClick={() => setActiveTab('explore')}
+            className="flex items-center gap-1.5 text-xs font-semibold text-fuchsia-400 hover:text-fuchsia-300"
+          >
+            <UserPlus className="h-3.5 w-3.5" />
+            Discover Peers
+          </button>
+        </div>
+
+        {/* Feed Posts */}
+        <div className="space-y-6">
+          {visiblePosts.map((post) => {
+            const author = users.find((u) => u.id === post.authorId);
+            const college = colleges.find((c) => c.id === post.collegeId);
+            if (!author) return null;
+            const isConnected = connectedUserIds.includes(author.id);
+            const isOwn = author.id === currentUser.id;
+            const showComments = Boolean(expandedComments[post.id]);
+
+            return (
+              <Tilt3DCard key={post.id} intensity={3.5} className="glass-3d p-0">
+                {/* Post Header */}
+                <div className="flex items-center justify-between px-5 py-4">
+                  <div className="flex items-center gap-3">
+                    <div className="ig-story-ring rounded-full p-[2px]">
+                      <SmartImage
+                        src={author.avatarUrl}
+                        alt={author.fullName}
+                        className="h-10 w-10 rounded-full object-cover ring-2 ring-[#090d1a]"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-sm font-bold text-white">{author.fullName}</span>
+                        {author.verified && <BadgeCheck className="h-4 w-4 text-cyan-400" />}
+                        <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-fuchsia-300">
+                          {college?.shortName}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                        <span>@{author.handle}</span>
+                        {post.locationLabel && (
+                          <span className="flex items-center gap-0.5 text-slate-400">
+                            • <MapPin className="h-3 w-3 text-cyan-400" /> {post.locationLabel}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {!isOwn && (
+                      <button
+                        onClick={() => toggleConnectUser(author.id)}
+                        className={`flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition ${
+                          isConnected
+                            ? 'border border-white/15 bg-white/10 text-slate-200 hover:bg-white/15'
+                            : 'ig-btn-gradient text-white'
+                        }`}
+                      >
+                        {isConnected ? (
+                          <>
+                            <UserCheck className="h-3.5 w-3.5 text-emerald-400" />
+                            Connected
+                          </>
+                        ) : (
+                          <>
+                            <UserPlus className="h-3.5 w-3.5" />
+                            Connect
+                          </>
+                        )}
+                      </button>
+                    )}
+                    <button
+                      onClick={() => reportPost(post.id)}
+                      title="Report content for moderation"
+                      className={`rounded-full p-1.5 transition ${
+                        post.reported
+                          ? 'bg-rose-500/20 text-rose-400'
+                          : 'text-slate-500 hover:bg-white/10 hover:text-slate-300'
+                      }`}
+                    >
+                      <Flag className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Visual Media Stage with Double-Tap Heart */}
+                <div
+                  onDoubleClick={() => handleDoubleTap(post.id)}
+                  className="relative aspect-[16/10] w-full cursor-pointer overflow-hidden bg-slate-900"
+                >
+                  <SmartImage
+                    src={post.mediaUrl}
+                    alt={post.projectTitle || post.caption}
+                    className="h-full w-full object-cover transition duration-500 hover:scale-[1.02]"
+                    fallbackText={post.projectTitle || post.postType.toUpperCase()}
+                  />
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#090d1a]/80 via-transparent to-transparent" />
+
+                  {/* Post Type Floating 3D Badge */}
+                  <div className="absolute left-4 top-4 flex items-center gap-2">
+                    <span className="rounded-full border border-white/20 bg-black/55 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-white backdrop-blur-md">
+                      {post.postType === 'reel' ? 'Campus Reel' : post.postType}
+                    </span>
+                    {post.videoDuration && (
+                      <span className="flex items-center gap-1 rounded-full bg-fuchsia-600/80 px-2.5 py-1 text-[10px] font-bold text-white backdrop-blur-md">
+                        <Play className="h-3 w-3 fill-white" />
+                        {post.videoDuration}
+                      </span>
+                    )}
+                  </div>
+
+                  {post.projectTitle && (
+                    <div className="absolute bottom-4 left-4 right-4">
+                      <h3 className="font-display text-lg font-bold text-white drop-shadow">
+                        {post.projectTitle}
+                      </h3>
+                    </div>
+                  )}
+
+                  <AnimatePresence>
+                    {burstPostId === post.id && (
+                      <motion.div
+                        initial={{ scale: 0.4, opacity: 0 }}
+                        animate={{ scale: 1.25, opacity: 1 }}
+                        exit={{ scale: 1.6, opacity: 0 }}
+                        className="pointer-events-none absolute inset-0 flex items-center justify-center"
+                      >
+                        <Heart className="h-24 w-24 fill-pink-500 text-pink-500 drop-shadow-[0_0_25px_rgba(236,72,153,0.9)]" />
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+
+                {/* Actions & Caption */}
+                <div className="space-y-3 px-5 py-4">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-4">
+                      <button
+                        onClick={() => toggleLikePost(post.id)}
+                        className="flex items-center gap-1.5 text-sm font-semibold text-slate-200 transition hover:scale-105"
+                      >
+                        <Heart
+                          className={`h-5 w-5 transition ${
+                            post.likedByMe ? 'fill-pink-500 text-pink-500' : 'text-slate-300 hover:text-pink-400'
+                          }`}
+                        />
+                        <span>{post.likes}</span>
+                      </button>
+
+                      <button
+                        onClick={() =>
+                          setExpandedComments((prev) => ({ ...prev, [post.id]: !prev[post.id] }))
+                        }
+                        className="flex items-center gap-1.5 text-sm font-semibold text-slate-200 hover:text-cyan-300"
+                      >
+                        <MessageCircle className="h-5 w-5" />
+                        <span>{post.comments.length}</span>
+                      </button>
+
+                      {!isOwn && (
+                        <button
+                          onClick={() => openDirectChatWithUser(author.id)}
+                          className="flex items-center gap-1.5 text-sm font-medium text-slate-300 hover:text-fuchsia-300"
+                          title="Direct Message"
+                        >
+                          <Send className="h-4 w-4" />
+                          <span className="hidden text-xs sm:inline">Message</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <button
+                      onClick={() => toggleSavePost(post.id)}
+                      className="text-slate-300 transition hover:scale-110 hover:text-amber-300"
+                    >
+                      <Bookmark
+                        className={`h-5 w-5 ${post.savedByMe ? 'fill-amber-400 text-amber-400' : ''}`}
+                      />
+                    </button>
+                  </div>
+
+                  <p className="text-sm leading-relaxed text-slate-200">
+                    <span className="mr-1.5 font-bold text-white">@{author.handle}</span>
+                    {post.caption}
+                  </p>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {post.tags.map((tag) => (
+                      <span
+                        key={tag}
+                        className="rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[11px] font-medium text-cyan-300"
+                      >
+                        #{tag}
+                      </span>
+                    ))}
+                    <span className="ml-auto text-[11px] text-slate-500">{post.createdAt}</span>
+                  </div>
+
+                  {/* Comments Drawer */}
+                  {(showComments || post.comments.length > 0) && (
+                    <div className="space-y-2 border-t border-white/10 pt-3">
+                      {(showComments ? post.comments : post.comments.slice(-2)).map((comment) => {
+                        const commenter = users.find((u) => u.id === comment.authorId);
+                        return (
+                          <div key={comment.id} className="flex items-start gap-2 text-xs">
+                            <span className="font-semibold text-white">
+                              @{commenter?.handle || 'peer'}
+                            </span>
+                            <span className="flex-1 text-slate-300">{comment.text}</span>
+                            <span className="text-[10px] text-slate-500">{comment.createdAt}</span>
+                          </div>
+                        );
+                      })}
+
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          addComment(post.id, commentInputs[post.id] || '');
+                          setCommentInputs((prev) => ({ ...prev, [post.id]: '' }));
+                        }}
+                        className="flex items-center gap-2 pt-1"
+                      >
+                        <input
+                          type="text"
+                          value={commentInputs[post.id] || ''}
+                          onChange={(e) =>
+                            setCommentInputs((prev) => ({ ...prev, [post.id]: e.target.value }))
+                          }
+                          placeholder="Add a comment or ask to collaborate..."
+                          className="flex-1 rounded-full border border-white/10 bg-slate-900/70 px-3.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-fuchsia-500 focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          className="rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold text-fuchsia-300 hover:bg-fuchsia-500/20"
+                        >
+                          Post
+                        </button>
+                      </form>
+                    </div>
+                  )}
+                </div>
+              </Tilt3DCard>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Right Sidebar: Connect & Campus Pulse */}
+      <div className="space-y-5 xl:col-span-4">
+        {/* 3D Identity & Gamified XP Card */}
+        <Tilt3DCard intensity={6} className="glass-3d p-5">
+          <div className="flex items-center gap-3.5">
+            <div className="ig-story-ring rounded-full p-[2.5px]">
+              <SmartImage
+                src={currentUser.avatarUrl}
+                alt={currentUser.fullName}
+                className="h-14 w-14 rounded-full object-cover"
+              />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <h3 className="truncate font-display text-base font-bold text-white">
+                  {currentUser.fullName}
+                </h3>
+                <BadgeCheck className="h-4 w-4 text-cyan-400" />
+              </div>
+              <p className="text-xs text-slate-400">
+                {activeCollege.shortName} • {currentUser.department}
+              </p>
+              <div className="mt-1.5 flex items-center gap-2 text-[11px] font-semibold">
+                <span className="rounded-full bg-fuchsia-500/20 px-2 py-0.5 text-fuchsia-300">
+                  Lvl {currentUser.level}
+                </span>
+                <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-amber-300">
+                  {currentUser.xp} XP • {currentUser.coins} Coins
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-4 grid grid-cols-3 gap-2 rounded-2xl bg-white/[0.04] p-2.5 text-center">
+            <div>
+              <p className="text-sm font-bold text-white">{currentUser.followersCount}</p>
+              <p className="text-[10px] text-slate-400">Followers</p>
+            </div>
+            <div>
+              <p className="text-sm font-bold text-white">{connectedUserIds.length}</p>
+              <p className="text-[10px] text-slate-400">Connected</p>
+            </div>
+            <div>
+              <p className="text-sm font-bold text-white">{currentUser.hackathonCount}</p>
+              <p className="text-[10px] text-slate-400">Hacks</p>
+            </div>
+          </div>
+        </Tilt3DCard>
+
+        {/* Suggested People Across Campuses */}
+        <div className="glass-3d-subtle rounded-3xl p-5">
+          <div className="mb-3 flex items-center justify-between">
+            <h3 className="font-display text-sm font-bold text-white">Connect Across Campuses</h3>
+            <button
+              onClick={() => setActiveTab('explore')}
+              className="text-xs font-semibold text-cyan-400 hover:underline"
+            >
+              See all
+            </button>
+          </div>
+          <div className="space-y-3">
+            {suggestedPeers.map((peer) => {
+              const col = colleges.find((c) => c.id === peer.collegeId);
+              const isConnected = connectedUserIds.includes(peer.id);
+              return (
+                <div key={peer.id} className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <SmartImage
+                      src={peer.avatarUrl}
+                      alt={peer.fullName}
+                      className="h-10 w-10 shrink-0 rounded-full object-cover ring-1 ring-white/20"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-white">{peer.fullName}</p>
+                      <p className="truncate text-[11px] text-slate-400">
+                        {col?.code} • {peer.department}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => toggleConnectUser(peer.id)}
+                    className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                      isConnected
+                        ? 'bg-white/10 text-slate-300'
+                        : 'bg-fuchsia-500/20 text-fuchsia-300 hover:bg-fuchsia-500/35'
+                    }`}
+                  >
+                    {isConnected ? 'Connected' : 'Follow'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* AttendanceGuard Pulse Card */}
+        <Tilt3DCard
+          intensity={5}
+          onClick={() => setActiveTab('attendance')}
+          className="glass-3d cursor-pointer p-5"
+        >
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-5 w-5 text-emerald-400" />
+              <h3 className="font-display text-sm font-bold text-white">AttendanceGuard</h3>
+            </div>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                overallPct >= 75
+                  ? 'bg-emerald-500/20 text-emerald-300'
+                  : 'bg-rose-500/20 text-rose-300'
+              }`}
+            >
+              {overallPct}%
+            </span>
+          </div>
+          <p className="mt-2 text-xs text-slate-400">
+            {overallPct >= 75
+              ? 'Hall-ticket safe! Click to check safe bunks & OD reconciliation.'
+              : 'Shortage risk detected. Open recovery planner now.'}
+          </p>
+          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+            <div
+              className="ig-btn-gradient h-full rounded-full transition-all"
+              style={{ width: `${Math.min(100, overallPct)}%` }}
+            />
+          </div>
+        </Tilt3DCard>
+
+        {/* Pinned Campus Notice */}
+        {pinnedNotice && (
+          <div
+            onClick={() => setActiveTab('campus_hub')}
+            className="glass-3d-subtle cursor-pointer rounded-3xl border border-amber-500/25 p-5 transition hover:border-amber-400/50"
+          >
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
+                <ShieldAlert className="h-4 w-4" />
+                Campus Notice
+              </span>
+              <span className="text-[10px] text-slate-400">{pinnedNotice.createdAt}</span>
+            </div>
+            <h4 className="text-sm font-bold text-white">{pinnedNotice.title}</h4>
+            <p className="mt-1 line-clamp-2 text-xs text-slate-400">{pinnedNotice.body}</p>
+            <span className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-cyan-300">
+              <Sparkles className="h-3 w-3" /> Summarize with Gemini AI →
+            </span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
