@@ -30,6 +30,8 @@ export const FeedView: React.FC = () => {
     currentUser,
     activeCollege,
     connectedUserIds,
+    friendIds,
+    nearbyPresences,
     toggleConnectUser,
     toggleLikePost,
     toggleSavePost,
@@ -437,19 +439,29 @@ export const FeedView: React.FC = () => {
             </div>
           </div>
 
-          <div className="mt-4 grid grid-cols-3 gap-2 rounded-2xl bg-white/[0.04] p-2.5 text-center">
+          <div className="mt-4 grid grid-cols-4 gap-2 rounded-2xl bg-white/[0.04] p-2.5 text-center">
             <div>
               <p className="text-sm font-bold text-white">{currentUser.followersCount}</p>
               <p className="text-[10px] text-slate-400">Followers</p>
             </div>
-            <div>
-              <p className="text-sm font-bold text-white">{connectedUserIds.length}</p>
-              <p className="text-[10px] text-slate-400">Connected</p>
-            </div>
-            <div>
-              <p className="text-sm font-bold text-white">{currentUser.hackathonCount}</p>
-              <p className="text-[10px] text-slate-400">Hacks</p>
-            </div>
+            <button onClick={() => setActiveTab('profile')} className="rounded-lg hover:bg-white/5">
+              <p className="text-sm font-bold text-cyan-300">{connectedUserIds.length}</p>
+              <p className="text-[10px] text-slate-400">Connections</p>
+            </button>
+            <button onClick={() => setActiveTab('profile')} className="rounded-lg hover:bg-white/5">
+              <p className="text-sm font-bold text-fuchsia-300">{friendIds.length}</p>
+              <p className="text-[10px] text-slate-400">Friends</p>
+            </button>
+            <button onClick={() => setActiveTab('profile')} className="rounded-lg hover:bg-white/5">
+              <p className="text-sm font-bold text-emerald-300">
+                {
+                  nearbyPresences.filter(
+                    (p) => p.userId !== currentUser.id && p.collegeId === currentUser.collegeId
+                  ).length
+                }
+              </p>
+              <p className="text-[10px] text-slate-400">Near You</p>
+            </button>
           </div>
         </Tilt3DCard>
 

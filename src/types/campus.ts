@@ -341,6 +341,22 @@ export interface CampusOpportunity {
   certificateIncluded?: boolean;
 }
 
+export type SnapVisibilityMode = 'ghost' | 'friends_only' | 'same_college_nearby';
+
+export interface NearbyPresence {
+  userId: string;
+  collegeId: string;
+  approxZone: string;
+  approxCity: string;
+  approxDistanceMeters: number;
+  xPct: number;
+  yPct: number;
+  moodStatus: string;
+  visibilityScope: SnapVisibilityMode;
+  expiresAtLabel: string;
+  updatedAt: string;
+}
+
 export interface AuditLogEntry {
   id: string;
   collegeId: string;

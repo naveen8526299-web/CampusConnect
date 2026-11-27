@@ -9,6 +9,7 @@ import {
   SEED_HACKATHON_EVENTS,
   SEED_LEARNING_HUBS,
   SEED_MESSAGES,
+  SEED_NEARBY_PRESENCES,
   SEED_OD_REQUESTS,
   SEED_OPPORTUNITIES,
   SEED_POSTS,
@@ -36,9 +37,11 @@ import type {
   LearningHub,
   MessageThread,
   NavTab,
+  NearbyPresence,
   ODRequest,
   PrivacySettings,
   SafetyCheckIn,
+  SnapVisibilityMode,
   StoryItem,
   SubjectAttendance,
   VerificationStatus,
@@ -105,6 +108,18 @@ interface CampusContextValue {
   }) => void;
   connectedUserIds: string[];
   toggleConnectUser: (targetId: string) => void;
+  friendIds: string[];
+  toggleFriendUser: (targetId: string) => void;
+  nearbyPresences: NearbyPresence[];
+  updateMySnapPresence: (input: {
+    approxZone: string;
+    xPct: number;
+    yPct: number;
+    moodStatus: string;
+    visibilityScope: SnapVisibilityMode;
+    durationMinutes: number;
+  }) => void;
+  sendMeetupWave: (targetUserId: string, customNote?: string) => void;
   stories: StoryItem[];
   markStorySeen: (storyId: string) => void;
   addStory: (input: { title: string; subtitle: string; mediaUrl: string; category: StoryItem['category'] }) => void;
@@ -211,7 +226,7 @@ interface CampusContextValue {
 
 const CampusContext = createContext<CampusContextValue | null>(null);
 
-const STORAGE_KEY = 'campusverse_state_v2';
+const STORAGE_KEY = 'campusverse_state_v3';
 
 const TAB_TO_PATH: Record<NavTab, string> = {
   feed: '/feed',
@@ -249,8 +264,16 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     'usr-maya',
     'usr-rohan',
     'usr-ananya',
+    'usr-ishaan',
+    'usr-sneha',
     'usr-dr-meera',
   ]);
+  const [friendIds, setFriendIds] = useState<string[]>([
+    'usr-maya',
+    'usr-ananya',
+    'usr-ishaan',
+  ]);
+  const [nearbyPresences, setNearbyPresences] = useState<NearbyPresence[]>(SEED_NEARBY_PRESENCES);
   const [stories, setStories] = useState<StoryItem[]>(SEED_STORIES);
   const [posts, setPosts] = useState<FeedPost[]>(SEED_POSTS);
   const [learningHubs, setLearningHubs] = useState<LearningHub[]>(SEED_LEARNING_HUBS);
@@ -288,6 +311,8 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (typeof parsed.isSignedOut === 'boolean') setIsSignedOut(parsed.isSignedOut);
         if (parsed.verifications) setVerifications(parsed.verifications);
         if (parsed.connectedUserIds) setConnectedUserIds(parsed.connectedUserIds);
+        if (parsed.friendIds) setFriendIds(parsed.friendIds);
+        if (parsed.nearbyPresences) setNearbyPresences(parsed.nearbyPresences);
         if (parsed.posts) setPosts(parsed.posts);
         if (parsed.stories) setStories(parsed.stories);
         if (parsed.learningHubs) setLearningHubs(parsed.learningHubs);
@@ -322,6 +347,8 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           isSignedOut,
           verifications,
           connectedUserIds,
+          friendIds,
+          nearbyPresences,
           posts,
           stories,
           learningHubs,
@@ -351,6 +378,8 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     isSignedOut,
     verifications,
     connectedUserIds,
+    friendIds,
+    nearbyPresences,
     posts,
     stories,
     learningHubs,
@@ -1199,6 +1228,97 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     showToast('Live location sharing stopped immediately.');
   };
 
+  const toggleFriendUser = (targetId: string) => {
+    if (targetId === currentUser.id) return;
+    const isFriend = friendIds.includes(targetId);
+    const target = users.find((u) => u.id === targetId);
+    if (!connectedUserIds.includes(targetId)) {
+      setConnectedUserIds((prev) => [...prev, targetId]);
+    }
+    setFriendIds((prev) =>
+      isFriend ? prev.filter((id) => id !== targetId) : [...prev, targetId]
+    );
+    showToast(
+      isFriend
+        ? `Removed ${target?.fullName || 'peer'} from Close Friends`
+        : `Added ${target?.fullName || 'peer'} as Close Friend!`
+    );
+  };
+
+  const updateMySnapPresence: CampusContextValue['updateMySnapPresence'] = (input) => {
+    setNearbyPresences((prev) => {
+      const rest = prev.filter((p) => p.userId !== currentUser.id);
+      if (input.visibilityScope === 'ghost') {
+        return rest;
+      }
+      const next: NearbyPresence = {
+        userId: currentUser.id,
+        collegeId: currentUser.collegeId,
+        approxZone: input.approxZone,
+        approxCity: activeCollege.city,
+        approxDistanceMeters: 0,
+        xPct: input.xPct,
+        yPct: input.yPct,
+        moodStatus: input.moodStatus || 'On Campus',
+        visibilityScope: input.visibilityScope,
+        expiresAtLabel: `Active • ${input.durationMinutes}m left`,
+        updatedAt: 'Just now',
+      };
+      return [next, ...rest];
+    });
+    appendAudit(
+      'UPDATED_SNAP_PRESENCE',
+      input.visibilityScope === 'ghost'
+        ? 'Ghost Mode (Location Hidden)'
+        : `${input.approxZone} (${input.visibilityScope})`
+    );
+    showToast(
+      input.visibilityScope === 'ghost'
+        ? 'Ghost Mode enabled — your campus location is hidden.'
+        : `Snap Radar active at ${input.approxZone} (${input.durationMinutes}m)`
+    );
+  };
+
+  const sendMeetupWave = (targetUserId: string, customNote?: string) => {
+    const target = users.find((u) => u.id === targetUserId);
+    if (!target) return;
+    const note = customNote || `👋 Waved at you from Campus Snap Radar! Want to meet up around ${activeCollege.shortName}?`;
+    const existing = threads.find(
+      (t) =>
+        t.type === 'direct' &&
+        t.participantIds.includes(currentUser.id) &&
+        t.participantIds.includes(targetUserId)
+    );
+    if (existing) {
+      sendMessage(existing.id, note);
+    } else {
+      const newId = `th-${Date.now()}`;
+      setThreads((prev) => [
+        {
+          id: newId,
+          type: 'direct',
+          title: target.fullName,
+          participantIds: [currentUser.id, targetUserId],
+          unreadCount: 0,
+          lastActivity: 'Just now',
+        },
+        ...prev,
+      ]);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `msg-${Date.now()}`,
+          threadId: newId,
+          senderId: currentUser.id,
+          body: note,
+          createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        },
+      ]);
+    }
+    awardXP(10, 5);
+    showToast(`Sent 👋 Meetup Wave to ${target.fullName}! (+10 XP)`);
+  };
+
   const updateMyPrivacy = (updates: Partial<PrivacySettings>) => {
     setUsers((prev) =>
       prev.map((u) => (u.id === currentUser.id ? { ...u, privacy: { ...u.privacy, ...updates } } : u))
@@ -1238,6 +1358,11 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         registerNewCollege,
         connectedUserIds,
         toggleConnectUser,
+        friendIds,
+        toggleFriendUser,
+        nearbyPresences,
+        updateMySnapPresence,
+        sendMeetupWave,
         stories,
         markStorySeen,
         addStory,
