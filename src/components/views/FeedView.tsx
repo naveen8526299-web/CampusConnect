@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   BadgeCheck,
+  Bell,
   Bookmark,
   Flag,
   Heart,
@@ -9,13 +10,18 @@ import {
   MessageCircle,
   Play,
   Plus,
+  Reply,
   Send,
+  Share2,
   ShieldAlert,
   Sparkles,
+  Trash2,
   UserCheck,
   UserPlus,
+  X,
 } from 'lucide-react';
 import { useCampus } from '../../context/CampusContext';
+import { askGeminiAssistant } from '../../lib/api';
 import { SmartImage } from '../ui/SmartImage';
 import { Tilt3DCard } from '../ui/Tilt3DCard';
 
@@ -35,19 +41,29 @@ export const FeedView: React.FC = () => {
     toggleLikePost,
     toggleSavePost,
     reportPost,
+    deletePost,
     addComment,
+    blockedUserIds,
+    notifications,
+    markAllNotificationsRead,
     openDirectChatWithUser,
     setIsCreateModalOpen,
     setActiveTab,
+    showToast,
     announcements,
   } = useCampus();
 
   const [feedFilter, setFeedFilter] = useState<'all' | 'campus' | 'projects' | 'reels'>('all');
   const [commentInputs, setCommentInputs] = useState<Record<string, string>>({});
+  const [replyTargets, setReplyTargets] = useState<Record<string, string | undefined>>({});
   const [expandedComments, setExpandedComments] = useState<Record<string, boolean>>({});
   const [burstPostId, setBurstPostId] = useState<string | null>(null);
+  const [notifOpen, setNotifOpen] = useState(false);
+
+  const unreadNotifs = notifications.filter((n) => !n.read).length;
 
   const visiblePosts = posts.filter((post) => {
+    if (blockedUserIds.includes(post.authorId)) return false;
     if (post.visibility === 'campus_only' && post.collegeId !== activeCollege.id) return false;
     if (feedFilter === 'campus') return post.collegeId === activeCollege.id;
     if (feedFilter === 'projects') return post.postType === 'project' || post.postType === 'achievement';
@@ -151,13 +167,58 @@ export const FeedView: React.FC = () => {
             ))}
           </div>
 
-          <button
-            onClick={() => setActiveTab('explore')}
-            className="flex items-center gap-1.5 text-xs font-semibold text-fuchsia-400 hover:text-fuchsia-300"
-          >
-            <UserPlus className="h-3.5 w-3.5" />
-            Discover Peers
-          </button>
+          <div className="relative flex items-center gap-3">
+            <button
+              onClick={() => {
+                setNotifOpen((v) => !v);
+                if (!notifOpen) markAllNotificationsRead();
+              }}
+              className="relative flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/10"
+            >
+              <Bell className="h-3.5 w-3.5 text-amber-300" />
+              <span>Activity</span>
+              {unreadNotifs > 0 && (
+                <span className="rounded-full bg-pink-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                  {unreadNotifs}
+                </span>
+              )}
+            </button>
+
+            <button
+              onClick={() => setActiveTab('explore')}
+              className="flex items-center gap-1.5 text-xs font-semibold text-fuchsia-400 hover:text-fuchsia-300"
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              Discover Peers
+            </button>
+
+            {notifOpen && (
+              <div className="glass-3d absolute right-0 top-10 z-40 w-80 space-y-2 rounded-2xl p-3.5 shadow-2xl">
+                <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                  <span className="text-xs font-bold text-white">Recent Campus Activity</span>
+                  <button onClick={() => setNotifOpen(false)} className="text-slate-400 hover:text-white">
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="max-h-60 space-y-1.5 overflow-y-auto">
+                  {notifications.map((n) => (
+                    <button
+                      key={n.id}
+                      onClick={() => {
+                        setNotifOpen(false);
+                        setActiveTab(n.targetTab);
+                      }}
+                      className="w-full rounded-xl bg-white/[0.04] p-2.5 text-left text-xs hover:bg-white/10"
+                    >
+                      <p className="font-bold text-white">{n.title}</p>
+                      <p className="text-[11px] text-slate-300">{n.body}</p>
+                      <span className="text-[10px] text-slate-500">{n.createdAt}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Feed Posts */}
@@ -322,6 +383,28 @@ export const FeedView: React.FC = () => {
                           <span className="hidden text-xs sm:inline">Message</span>
                         </button>
                       )}
+
+                      <button
+                        onClick={() => {
+                          const shareUrl = `${window.location.origin}/feed#${post.id}`;
+                          void navigator.clipboard?.writeText(shareUrl);
+                          showToast('Post link copied to share!');
+                        }}
+                        className="text-slate-300 hover:text-cyan-300"
+                        title="Share Post"
+                      >
+                        <Share2 className="h-4 w-4" />
+                      </button>
+
+                      {isOwn && (
+                        <button
+                          onClick={() => deletePost(post.id)}
+                          className="text-slate-400 hover:text-rose-400"
+                          title="Delete your post"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
                     </div>
 
                     <button
@@ -351,29 +434,96 @@ export const FeedView: React.FC = () => {
                     <span className="ml-auto text-[11px] text-slate-500">{post.createdAt}</span>
                   </div>
 
-                  {/* Comments Drawer */}
+                  {/* Comments & Best Reply Drawer */}
                   {(showComments || post.comments.length > 0) && (
                     <div className="space-y-2 border-t border-white/10 pt-3">
                       {(showComments ? post.comments : post.comments.slice(-2)).map((comment) => {
                         const commenter = users.find((u) => u.id === comment.authorId);
                         return (
-                          <div key={comment.id} className="flex items-start gap-2 text-xs">
+                          <div key={comment.id} className="group flex items-start gap-2 text-xs">
                             <span className="font-semibold text-white">
                               @{commenter?.handle || 'peer'}
                             </span>
-                            <span className="flex-1 text-slate-300">{comment.text}</span>
+                            <span className="flex-1 text-slate-300">
+                              {comment.replyToHandle && (
+                                <span className="mr-1 font-semibold text-cyan-300">
+                                  @{comment.replyToHandle}
+                                </span>
+                              )}
+                              {comment.text}
+                            </span>
+                            <button
+                              onClick={() => {
+                                setExpandedComments((prev) => ({ ...prev, [post.id]: true }));
+                                setReplyTargets((prev) => ({
+                                  ...prev,
+                                  [post.id]: commenter?.handle || 'peer',
+                                }));
+                              }}
+                              className="flex items-center gap-0.5 text-[10px] font-semibold text-fuchsia-300 opacity-80 hover:opacity-100"
+                            >
+                              <Reply className="h-3 w-3" /> Reply
+                            </button>
                             <span className="text-[10px] text-slate-500">{comment.createdAt}</span>
                           </div>
                         );
                       })}
 
+                      {/* Quick Emoji & AI Reply Bar */}
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        {replyTargets[post.id] && (
+                          <span className="flex items-center gap-1 rounded-full bg-cyan-500/20 px-2.5 py-0.5 text-[10px] font-semibold text-cyan-200">
+                            Replying to @{replyTargets[post.id]}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setReplyTargets((prev) => ({ ...prev, [post.id]: undefined }))
+                              }
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </span>
+                        )}
+                        {['🔥', '👏', '🚀', '❤️'].map((em) => (
+                          <button
+                            key={em}
+                            type="button"
+                            onClick={() =>
+                              setCommentInputs((prev) => ({
+                                ...prev,
+                                [post.id]: `${prev[post.id] || ''}${em} `,
+                              }))
+                            }
+                            className="rounded-full bg-white/5 px-2 py-0.5 text-xs hover:bg-white/15"
+                          >
+                            {em}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await askGeminiAssistant({
+                              mode: 'general',
+                              prompt: `Write a friendly 1-sentence student comment on "${post.projectTitle || post.caption.slice(0, 80)}"`,
+                              context: { userName: currentUser.fullName },
+                            });
+                            const clean = res.reply.replace(/[#*`>-]/g, '').trim().split('\n')[0].slice(0, 140);
+                            setCommentInputs((prev) => ({ ...prev, [post.id]: clean }));
+                          }}
+                          className="ml-auto flex items-center gap-1 rounded-full border border-cyan-400/30 bg-cyan-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-cyan-300 hover:bg-cyan-500/25"
+                        >
+                          <Sparkles className="h-3 w-3" /> AI Reply
+                        </button>
+                      </div>
+
                       <form
                         onSubmit={(e) => {
                           e.preventDefault();
-                          addComment(post.id, commentInputs[post.id] || '');
+                          addComment(post.id, commentInputs[post.id] || '', replyTargets[post.id]);
                           setCommentInputs((prev) => ({ ...prev, [post.id]: '' }));
+                          setReplyTargets((prev) => ({ ...prev, [post.id]: undefined }));
                         }}
-                        className="flex items-center gap-2 pt-1"
+                        className="flex items-center gap-2 pt-0.5"
                       >
                         <input
                           type="text"
@@ -381,7 +531,11 @@ export const FeedView: React.FC = () => {
                           onChange={(e) =>
                             setCommentInputs((prev) => ({ ...prev, [post.id]: e.target.value }))
                           }
-                          placeholder="Add a comment or ask to collaborate..."
+                          placeholder={
+                            replyTargets[post.id]
+                              ? `Reply to @${replyTargets[post.id]}...`
+                              : 'Add a comment or ask to collaborate...'
+                          }
                           className="flex-1 rounded-full border border-white/10 bg-slate-900/70 px-3.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-fuchsia-500 focus:outline-none"
                         />
                         <button

@@ -27,6 +27,9 @@ export interface College {
   departments: string[];
   studentsCount: number;
   facultyCount: number;
+  lat?: number;
+  lng?: number;
+  googleMapsQuery?: string;
 }
 
 export interface PrivacySettings {
@@ -122,6 +125,7 @@ export interface PostComment {
   id: string;
   authorId: string;
   text: string;
+  replyToHandle?: string;
   createdAt: string;
 }
 
@@ -341,10 +345,23 @@ export interface NearbyPresence {
   yPct: number;
   worldX: number;
   worldY: number;
+  indiaX: number;
+  indiaY: number;
+  googleMapsQuery: string;
   moodStatus: string;
   visibilityScope: SnapVisibilityMode;
   expiresAtLabel: string;
   updatedAt: string;
+}
+
+export interface AppNotification {
+  id: string;
+  kind: 'like' | 'reply' | 'wave' | 'connect' | 'verification' | 'hackathon';
+  title: string;
+  body: string;
+  createdAt: string;
+  read: boolean;
+  targetTab: NavTab;
 }
 
 export interface AuditLogEntry {

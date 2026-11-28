@@ -9,6 +9,7 @@ import {
   SEED_LEARNING_HUBS,
   SEED_MESSAGES,
   SEED_NEARBY_PRESENCES,
+  SEED_NOTIFICATIONS,
   SEED_OD_REQUESTS,
   SEED_OPPORTUNITIES,
   SEED_POSTS,
@@ -20,10 +21,16 @@ import {
   SEED_USERS,
   SEED_VERIFICATIONS,
 } from '../data/seedData';
-import { logInstitutionalAudit, reviewVerificationApi } from '../lib/api';
+import {
+  fetchServerStateSnapshot,
+  logInstitutionalAudit,
+  pushServerStateSnapshot,
+  reviewVerificationApi,
+} from '../lib/api';
 import type {
   AcademicReminder,
   Announcement,
+  AppNotification,
   AuditLogEntry,
   CampusOpportunity,
   CampusQuiz,
@@ -125,7 +132,13 @@ interface CampusContextValue {
   toggleLikePost: (postId: string, forceLike?: boolean) => void;
   toggleSavePost: (postId: string) => void;
   reportPost: (postId: string) => void;
-  addComment: (postId: string, text: string) => void;
+  dismissPostReport: (postId: string) => void;
+  deletePost: (postId: string) => void;
+  addComment: (postId: string, text: string, replyToHandle?: string) => void;
+  blockedUserIds: string[];
+  toggleBlockUser: (userId: string) => void;
+  notifications: AppNotification[];
+  markAllNotificationsRead: () => void;
   addPost: (input: {
     postType: FeedPost['postType'];
     caption: string;
@@ -220,7 +233,7 @@ interface CampusContextValue {
 
 const CampusContext = createContext<CampusContextValue | null>(null);
 
-const STORAGE_KEY = 'campusverse_state_v4';
+const STORAGE_KEY = 'campusverse_state_v5';
 
 const TAB_TO_PATH: Record<NavTab, string> = {
   feed: '/feed',
@@ -284,6 +297,9 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [opportunities, setOpportunities] = useState<CampusOpportunity[]>(SEED_OPPORTUNITIES);
   const [safetyCheckIns, setSafetyCheckIns] = useState<SafetyCheckIn[]>(SEED_SAFETY_CHECKINS);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(SEED_AUDIT_LOGS);
+  const [notifications, setNotifications] = useState<AppNotification[]>(SEED_NOTIFICATIONS);
+  const [blockedUserIds, setBlockedUserIds] = useState<string[]>([]);
+  const [serverHydrated, setServerHydrated] = useState<boolean>(false);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [viewingStoryId, setViewingStoryId] = useState<string | null>(null);
@@ -319,47 +335,76 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (parsed.opportunities) setOpportunities(parsed.opportunities);
         if (parsed.safetyCheckIns) setSafetyCheckIns(parsed.safetyCheckIns);
         if (parsed.auditLogs) setAuditLogs(parsed.auditLogs);
+        if (parsed.notifications) setNotifications(parsed.notifications);
+        if (parsed.blockedUserIds) setBlockedUserIds(parsed.blockedUserIds);
       }
     } catch {
       // Ignore malformed storage
     }
+    // Also hydrate durable workspace snapshot from backend server if present
+    void fetchServerStateSnapshot().then((snap) => {
+      if (snap && typeof snap === 'object') {
+        const s = snap as Record<string, any>;
+        if (Array.isArray(s.colleges)) setColleges(s.colleges);
+        if (Array.isArray(s.users)) setUsers(s.users);
+        if (Array.isArray(s.verifications)) setVerifications(s.verifications);
+        if (Array.isArray(s.posts)) setPosts(s.posts);
+        if (Array.isArray(s.stories)) setStories(s.stories);
+        if (Array.isArray(s.learningHubs)) setLearningHubs(s.learningHubs);
+        if (Array.isArray(s.odRequests)) setOdRequests(s.odRequests);
+        if (Array.isArray(s.announcements)) setAnnouncements(s.announcements);
+        if (Array.isArray(s.hackathons)) setHackathons(s.hackathons);
+        if (Array.isArray(s.threads)) setThreads(s.threads);
+        if (Array.isArray(s.messages)) setMessages(s.messages);
+        if (Array.isArray(s.nearbyPresences)) setNearbyPresences(s.nearbyPresences);
+        if (Array.isArray(s.notifications)) setNotifications(s.notifications);
+        if (Array.isArray(s.auditLogs)) setAuditLogs(s.auditLogs);
+      }
+      setServerHydrated(true);
+    });
   }, []);
 
   useEffect(() => {
+    const payload = {
+      colleges,
+      users,
+      currentUserId,
+      activeCollegeId,
+      authToken,
+      isSignedOut,
+      verifications,
+      connectedUserIds,
+      friendIds,
+      nearbyPresences,
+      posts,
+      stories,
+      learningHubs,
+      odRequests,
+      announcements,
+      hackathons,
+      hackathonEvents,
+      reminders,
+      quizzes,
+      threads,
+      messages,
+      opportunities,
+      safetyCheckIns,
+      auditLogs,
+      notifications,
+      blockedUserIds,
+    };
     try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          colleges,
-          users,
-          currentUserId,
-          activeCollegeId,
-          authToken,
-          isSignedOut,
-          verifications,
-          connectedUserIds,
-          friendIds,
-          nearbyPresences,
-          posts,
-          stories,
-          learningHubs,
-          odRequests,
-          announcements,
-          hackathons,
-          hackathonEvents,
-          reminders,
-          quizzes,
-          threads,
-          messages,
-          opportunities,
-          safetyCheckIns,
-          auditLogs,
-        })
-      );
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // Ignore quota exceeded
     }
+    if (!serverHydrated) return;
+    const timer = setTimeout(() => {
+      void pushServerStateSnapshot(payload);
+    }, 650);
+    return () => clearTimeout(timer);
   }, [
+    serverHydrated,
     colleges,
     users,
     currentUserId,
@@ -384,6 +429,8 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     opportunities,
     safetyCheckIns,
     auditLogs,
+    notifications,
+    blockedUserIds,
   ]);
 
   const showToast = (msg: string) => {
@@ -746,7 +793,31 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     showToast('Post flagged for campus moderation review');
   };
 
-  const addComment = (postId: string, text: string) => {
+  const dismissPostReport = (postId: string) => {
+    setPosts((prev) => prev.map((p) => (p.id === postId ? { ...p, reported: false } : p)));
+    appendAudit('DISMISSED_REPORT', `Post ${postId} cleared by admin`);
+    showToast('Report dismissed and post cleared');
+  };
+
+  const deletePost = (postId: string) => {
+    setPosts((prev) => prev.filter((p) => p.id !== postId));
+    appendAudit('DELETED_POST', `Post ${postId} removed`);
+    showToast('Post removed');
+  };
+
+  const toggleBlockUser = (userId: string) => {
+    if (userId === currentUser.id) return;
+    const isBlocked = blockedUserIds.includes(userId);
+    const target = users.find((u) => u.id === userId);
+    setBlockedUserIds((prev) => (isBlocked ? prev.filter((id) => id !== userId) : [...prev, userId]));
+    showToast(isBlocked ? `Unblocked ${target?.fullName || 'user'}` : `Blocked ${target?.fullName || 'user'}`);
+  };
+
+  const markAllNotificationsRead = () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+  };
+
+  const addComment = (postId: string, text: string, replyToHandle?: string) => {
     if (!text.trim()) return;
     setPosts((prev) =>
       prev.map((p) =>
@@ -755,12 +826,30 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               ...p,
               comments: [
                 ...p.comments,
-                { id: `c-${Date.now()}`, authorId: currentUser.id, text: text.trim(), createdAt: 'Just now' },
+                {
+                  id: `c-${Date.now()}`,
+                  authorId: currentUser.id,
+                  text: text.trim(),
+                  replyToHandle,
+                  createdAt: 'Just now',
+                },
               ],
             }
           : p
       )
     );
+    setNotifications((prev) => [
+      {
+        id: `not-${Date.now()}`,
+        kind: 'reply',
+        title: `${currentUser.fullName} ${replyToHandle ? `replied to @${replyToHandle}` : 'commented'}`,
+        body: text.trim().slice(0, 80),
+        createdAt: 'Just now',
+        read: false,
+        targetTab: 'feed',
+      },
+      ...prev.slice(0, 24),
+    ]);
     awardXP(10, 2);
   };
 
@@ -1213,6 +1302,9 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         yPct: input.yPct,
         worldX: 71.5,
         worldY: 42.8,
+        indiaX: 32.5,
+        indiaY: 78.5,
+        googleMapsQuery: activeCollege.googleMapsQuery || `${activeCollege.city}, India`,
         moodStatus: input.moodStatus || 'On Campus',
         visibilityScope: input.visibilityScope,
         expiresAtLabel: `Active • ${input.durationMinutes}m left`,
@@ -1324,7 +1416,13 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         toggleLikePost,
         toggleSavePost,
         reportPost,
+        dismissPostReport,
+        deletePost,
         addComment,
+        blockedUserIds,
+        toggleBlockUser,
+        notifications,
+        markAllNotificationsRead,
         addPost,
         learningHubs,
         toggleJoinHub,

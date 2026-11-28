@@ -1,14 +1,21 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import {
+
+const testDbPath = path.join(os.tmpdir(), `campusverse-test-${Date.now()}.json`);
+process.env.CAMPUSVERSE_DB_PATH = testDbPath;
+
+const {
   app,
   hashPassword,
   normalizePhone,
   signSessionToken,
   verifyPassword,
   verifySessionToken,
-} from '../server/index.js';
+} = await import('../server/index.js');
 
 let server;
 let baseUrl;
@@ -27,6 +34,11 @@ before(async () => {
 after(async () => {
   if (server) {
     await new Promise((resolve) => server.close(resolve));
+  }
+  try {
+    fs.unlinkSync(testDbPath);
+  } catch {
+    // ignore
   }
 });
 
@@ -147,5 +159,28 @@ describe('Auth, Tenant Isolation & AI API Integration', () => {
     const okData = await okRes.json();
     assert.equal(okData.isAiGenerated, true);
     assert.ok(okData.reply.length > 20);
+  });
+
+  it('persists full workspace state snapshot and restricts /api/admin/overview to admins', async () => {
+    const putRes = await fetch(`${baseUrl}/api/state`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ snapshot: { testFlag: 'persisted-v1', postsCount: 4 } }),
+    });
+    assert.equal(putRes.status, 200);
+
+    const getRes = await fetch(`${baseUrl}/api/state`);
+    assert.equal(getRes.status, 200);
+    const stateData = await getRes.json();
+    assert.equal(stateData.snapshot?.testFlag, 'persisted-v1');
+
+    const forbiddenAdmin = await fetch(`${baseUrl}/api/admin/overview?role=student&collegeId=col-horizon`);
+    assert.equal(forbiddenAdmin.status, 403);
+
+    const okAdmin = await fetch(`${baseUrl}/api/admin/overview?role=college_admin&collegeId=col-horizon`);
+    assert.equal(okAdmin.status, 200);
+    const adminData = await okAdmin.json();
+    assert.ok(Array.isArray(adminData.accounts));
+    assert.ok(adminData.accounts.every((a) => a.collegeId === 'col-horizon'));
   });
 });

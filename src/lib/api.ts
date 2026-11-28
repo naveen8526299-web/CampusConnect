@@ -133,6 +133,30 @@ export async function askGeminiAssistant(params: {
   }
 }
 
+export async function fetchServerStateSnapshot(): Promise<Record<string, unknown> | null> {
+  try {
+    const res = await fetch('/api/state');
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data?.snapshot || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function pushServerStateSnapshot(snapshot: Record<string, unknown>): Promise<boolean> {
+  try {
+    const res = await fetch('/api/state', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ snapshot }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function logInstitutionalAudit(payload: {
   collegeId: string;
   actorName: string;

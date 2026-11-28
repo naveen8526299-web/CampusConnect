@@ -8,14 +8,19 @@ import {
   CheckCircle2,
   ClipboardList,
   Compass,
+  Download,
   Eye,
+  Flag,
   Lock,
   MapPin,
   Megaphone,
   Plus,
+  Search,
   Shield,
   Sparkles,
+  Trash2,
   Trophy,
+  Users,
   XCircle,
 } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -40,6 +45,9 @@ export const CampusHubView: React.FC = () => {
     registerNewCollege,
     currentUser,
     users,
+    posts,
+    dismissPostReport,
+    deletePost,
     verifications,
     reviewVerification,
     announcements,
@@ -76,6 +84,7 @@ export const CampusHubView: React.FC = () => {
   const [newColCode, setNewColCode] = useState('');
   const [newColCity, setNewColCity] = useState('');
   const [inspectingDoc, setInspectingDoc] = useState<VerificationSubmission | null>(null);
+  const [adminStudentSearch, setAdminStudentSearch] = useState('');
 
   const collegeAnnouncements = announcements.filter(
     (a) =>
@@ -607,6 +616,180 @@ export const CampusHubView: React.FC = () => {
               </div>
             )}
           </div>
+
+          {/* All Stored Student & Member Details (Admin Roster + CSV Export) */}
+          <div className="glass-3d rounded-3xl p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="flex items-center gap-2 font-display text-lg font-bold text-white">
+                  <Users className="h-5 w-5 text-fuchsia-400" />
+                  Stored Institutional Directory & Details
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Complete stored records for {currentUser.role === 'super_admin' ? 'All Campuses' : activeCollege.shortName} (persisted on backend & local store).
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    value={adminStudentSearch}
+                    onChange={(e) => setAdminStudentSearch(e.target.value)}
+                    placeholder="Search name, roll, dept..."
+                    className="rounded-full border border-white/10 bg-slate-900/80 py-1.5 pl-8 pr-3 text-xs text-white focus:outline-none"
+                  />
+                </div>
+                {canVerifyStudents && (
+                  <button
+                    onClick={() => {
+                      const scoped = users.filter(
+                        (u) => currentUser.role === 'super_admin' || u.collegeId === activeCollege.id
+                      );
+                      const rows = [
+                        ['FullName', 'Handle', 'Role', 'CollegeID', 'Department', 'Degree', 'Year', 'Section', 'RollNo', 'Status', 'Skills'].join(','),
+                        ...scoped.map((u) =>
+                          [
+                            u.fullName,
+                            u.handle,
+                            u.role,
+                            u.collegeId,
+                            u.department,
+                            u.degree || '',
+                            u.academicYear || '',
+                            u.section || '',
+                            u.rollNumber || '',
+                            u.verificationStatus,
+                            `"${u.skills.join('; ')}"`,
+                          ].join(',')
+                        ),
+                      ].join('\n');
+                      const blob = new Blob([rows], { type: 'text/csv' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `${activeCollege.code.toLowerCase()}-directory.csv`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                    className="flex items-center gap-1.5 rounded-full border border-cyan-400/35 bg-cyan-500/15 px-3.5 py-1.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25"
+                  >
+                    <Download className="h-3.5 w-3.5" /> Export CSV
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {!canVerifyStudents ? (
+              <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-xs text-slate-300">
+                Switch to <strong>College Admin</strong> or <strong>Super Admin</strong> to view full stored student rosters and export institutional records.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[680px] text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-white/10 text-[11px] uppercase text-slate-400">
+                      <th className="py-2 pr-3">Name & Handle</th>
+                      <th className="py-2 pr-3">Roll / ID</th>
+                      <th className="py-2 pr-3">Dept • Year • Sec</th>
+                      <th className="py-2 pr-3">Skills</th>
+                      <th className="py-2 pr-3">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/5">
+                    {users
+                      .filter(
+                        (u) =>
+                          (currentUser.role === 'super_admin' || u.collegeId === activeCollege.id) &&
+                          (!adminStudentSearch.trim() ||
+                            u.fullName.toLowerCase().includes(adminStudentSearch.toLowerCase()) ||
+                            (u.rollNumber || '').toLowerCase().includes(adminStudentSearch.toLowerCase()) ||
+                            u.department.toLowerCase().includes(adminStudentSearch.toLowerCase()))
+                      )
+                      .map((u) => (
+                        <tr key={u.id} className="hover:bg-white/[0.03]">
+                          <td className="py-2.5 pr-3">
+                            <p className="font-bold text-white">{u.fullName}</p>
+                            <p className="text-[11px] text-slate-400">
+                              @{u.handle} • {u.role.replace('_', ' ')}
+                            </p>
+                          </td>
+                          <td className="py-2.5 pr-3 font-mono text-[11px] text-cyan-300">
+                            {u.rollNumber || 'FACULTY/ADMIN'}
+                          </td>
+                          <td className="py-2.5 pr-3 text-slate-300">
+                            {u.degree ? `${u.degree} ` : ''}
+                            {u.department}
+                            {u.academicYear ? ` • ${u.academicYear}` : ''}
+                            {u.section ? ` • Sec ${u.section}` : ''}
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            <div className="flex flex-wrap gap-1">
+                              {u.skills.slice(0, 3).map((sk) => (
+                                <span key={sk} className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] text-cyan-200">
+                                  {sk}
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                u.verificationStatus === 'approved'
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : u.verificationStatus === 'rejected'
+                                  ? 'bg-rose-500/20 text-rose-300'
+                                  : 'bg-amber-500/20 text-amber-300'
+                              }`}
+                            >
+                              {u.verificationStatus.replace('_', ' ')}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* Reported Content Moderation Queue */}
+          {canVerifyStudents && posts.some((p) => p.reported) && (
+            <div className="glass-3d space-y-3 rounded-3xl border border-rose-500/25 p-6">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-white">
+                <Flag className="h-4 w-4 text-rose-400" />
+                Reported Posts Moderation Queue
+              </h3>
+              <div className="space-y-2">
+                {posts
+                  .filter((p) => p.reported)
+                  .map((rp) => (
+                    <div
+                      key={rp.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white/[0.04] p-3 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold text-white">{rp.projectTitle || 'Flagged Post'}</p>
+                        <p className="truncate text-slate-300">{rp.caption}</p>
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => dismissPostReport(rp.id)}
+                          className="rounded-xl bg-emerald-500/20 px-3 py-1.5 font-semibold text-emerald-300"
+                        >
+                          Clear Flag
+                        </button>
+                        <button
+                          onClick={() => deletePost(rp.id)}
+                          className="flex items-center gap-1 rounded-xl bg-rose-500/20 px-3 py-1.5 font-semibold text-rose-300"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" /> Remove Post
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             {/* OD Approvals */}

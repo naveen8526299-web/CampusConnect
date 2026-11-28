@@ -12,7 +12,9 @@ dotenv.config();
 const app = express();
 const PORT = Number(process.env.PORT) || 3001;
 const AUTH_SECRET = process.env.AUTH_SECRET || 'campusverse-dev-secret-change-in-prod';
-const DB_PATH = path.resolve(process.cwd(), 'server', 'data', 'db.json');
+const DB_PATH = process.env.CAMPUSVERSE_DB_PATH
+  ? path.resolve(process.env.CAMPUSVERSE_DB_PATH)
+  : path.resolve(process.cwd(), 'server', 'data', 'db.json');
 
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
@@ -139,6 +141,7 @@ function createInitialStore() {
     },
     verifications: {},
     auditTrail: [],
+    workspaceSnapshot: null,
   };
 }
 
@@ -565,6 +568,54 @@ app.post('/api/audit', (req, res) => {
 
 app.get('/api/audit', (_req, res) => {
   res.json(store.auditTrail);
+});
+
+// Durable Full-Website State Sync (persisted in server/data/db.json)
+app.get('/api/state', (_req, res) => {
+  res.json({
+    snapshot: store.workspaceSnapshot || null,
+    verificationsCount: Object.keys(store.verifications || {}).length,
+    auditCount: (store.auditTrail || []).length,
+  });
+});
+
+app.put('/api/state', (req, res) => {
+  const { snapshot } = req.body || {};
+  if (!snapshot || typeof snapshot !== 'object') {
+    return res.status(400).json({ error: 'Invalid state snapshot payload.' });
+  }
+  store.workspaceSnapshot = snapshot;
+  saveStore(store);
+  return res.json({ ok: true, savedAt: new Date().toISOString() });
+});
+
+// Admin Overview Endpoint (Tenant-Isolated Student Directory & Private Verifications)
+app.get('/api/admin/overview', (req, res) => {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  const session = verifySessionToken(token);
+  const role = session?.role || String(req.query.role || '');
+  const collegeId = session?.collegeId || String(req.query.collegeId || '');
+
+  if (!['college_admin', 'hod', 'admin', 'principal', 'super_admin'].includes(role)) {
+    return res.status(403).json({ error: 'Admin authorization required.' });
+  }
+
+  const allAccounts = Object.values(store.authUsers).map(sanitizePublicAccount);
+  const scopedAccounts =
+    role === 'super_admin' ? allAccounts : allAccounts.filter((a) => a.collegeId === collegeId);
+
+  const allVerifications = Object.values(store.verifications || {});
+  const scopedVerifications =
+    role === 'super_admin'
+      ? allVerifications
+      : allVerifications.filter((v) => v.collegeId === collegeId);
+
+  return res.json({
+    accounts: scopedAccounts,
+    verifications: scopedVerifications,
+    auditTrail: store.auditTrail,
+  });
 });
 
 // Serve built React frontend (dist/) in production deployments

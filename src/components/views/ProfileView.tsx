@@ -7,6 +7,7 @@ import {
   Compass,
   Download,
   Edit3,
+  ExternalLink,
   EyeOff,
   Flame,
   Globe,
@@ -700,6 +701,16 @@ export const ProfileView: React.FC = () => {
                         >
                           Locate on Map
                         </button>
+                        <a
+                          href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                            presence.googleMapsQuery || `${presence.approxCity}, India`
+                          )}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-xl border border-cyan-400/30 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-cyan-500/20"
+                        >
+                          <ExternalLink className="h-3 w-3" /> Google Maps
+                        </a>
                         <button
                           onClick={() => toggleFriendUser(user.id)}
                           className={`rounded-xl px-2.5 py-1 text-[11px] font-semibold ${
