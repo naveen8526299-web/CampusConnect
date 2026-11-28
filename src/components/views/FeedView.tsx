@@ -193,7 +193,7 @@ export const FeedView: React.FC = () => {
             </button>
 
             {notifOpen && (
-              <div className="glass-3d absolute right-0 top-10 z-40 w-80 space-y-2 rounded-2xl p-3.5 shadow-2xl">
+              <div className="glass-3d absolute left-0 top-10 z-40 w-[min(20rem,calc(100vw-2rem))] space-y-2 rounded-2xl p-3.5 shadow-2xl sm:left-auto sm:right-0">
                 <div className="flex items-center justify-between border-b border-white/10 pb-2">
                   <span className="text-xs font-bold text-white">Recent Campus Activity</span>
                   <button onClick={() => setNotifOpen(false)} className="text-slate-400 hover:text-white">
