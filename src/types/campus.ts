@@ -227,6 +227,9 @@ export interface HackathonMilestone {
   id: string;
   title: string;
   done: boolean;
+  dueDate?: string;
+  submissionUrl?: string;
+  submittedBy?: string;
 }
 
 export interface HackathonTeam {
@@ -236,6 +239,8 @@ export interface HackathonTeam {
   title: string;
   hackathonName: string;
   pitch: string;
+  officialUrl?: string;
+  requirementsChecklist?: string[];
   requiredSkills: string[];
   rolesNeeded: string[];
   memberIds: string[];
@@ -255,6 +260,8 @@ export interface HackathonEventListing {
   location: string;
   eligibility: string;
   prizePool: string;
+  officialUrl?: string;
+  requirementsChecklist?: string[];
   saved?: boolean;
 }
 
@@ -288,6 +295,7 @@ export interface DirectMessage {
   threadId: string;
   senderId: string;
   body: string;
+  needType?: 'general' | 'need_help' | 'can_offer' | 'milestone';
   attachment?: { name: string; kind: 'code' | 'pdf' | 'image' };
   reactions?: string[];
   pinned?: boolean;
@@ -296,10 +304,13 @@ export interface DirectMessage {
 
 export interface MessageThread {
   id: string;
-  type: 'direct' | 'squad' | 'class_group';
+  type: 'direct' | 'squad' | 'class_group' | 'group_discussion' | 'hub_room' | 'hackathon_all';
   title: string;
   participantIds: string[];
   teamId?: string;
+  hubId?: string;
+  hackathonName?: string;
+  needsTags?: string[];
   unreadCount: number;
   lastActivity: string;
   muted?: boolean;

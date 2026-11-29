@@ -24,6 +24,7 @@ export const LearningHubsView: React.FC = () => {
     voteHubPoll,
     toggleHubTask,
     createLearningHub,
+    openHubChat,
   } = useCampus();
 
   const [selectedHubId, setSelectedHubId] = useState<string>(learningHubs[0]?.id || '');
@@ -173,16 +174,24 @@ export const LearningHubsView: React.FC = () => {
                 <h3 className="font-display text-lg font-bold text-white">{activeHub.name}</h3>
                 <p className="text-xs text-slate-400">{activeHub.description}</p>
               </div>
-              <button
-                onClick={() => toggleJoinHub(activeHub.id)}
-                className={`rounded-2xl px-4 py-2 text-xs font-semibold transition ${
-                  isMember
-                    ? 'border border-white/15 bg-white/10 text-slate-200'
-                    : 'ig-btn-gradient text-white'
-                }`}
-              >
-                {isMember ? 'Joined ✓' : 'Join Hub'}
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={() => openHubChat(activeHub.id)}
+                  className="rounded-2xl border border-cyan-400/35 bg-cyan-500/15 px-3.5 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25"
+                >
+                  Open Live Chat →
+                </button>
+                <button
+                  onClick={() => toggleJoinHub(activeHub.id)}
+                  className={`rounded-2xl px-4 py-2 text-xs font-semibold transition ${
+                    isMember
+                      ? 'border border-white/15 bg-white/10 text-slate-200'
+                      : 'ig-btn-gradient text-white'
+                  }`}
+                >
+                  {isMember ? 'Joined ✓' : 'Join Hub'}
+                </button>
+              </div>
             </div>
 
             <div className="my-3 flex flex-wrap gap-2">

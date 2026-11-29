@@ -1,0 +1,17 @@
+{
+  "name": "CampusVerse — Smart Campus & Student Network",
+  "short_name": "CampusVerse",
+  "description": "Verified campus social feed, personal & group chats, learning hubs, hackathon tracker, and Coimbatore 50 km campus map.",
+  "start_url": "/feed",
+  "display": "standalone",
+  "background_color": "#060812",
+  "theme_color": "#7c3aed",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/vite.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

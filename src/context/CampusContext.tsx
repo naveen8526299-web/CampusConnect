@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   SEED_ANNOUNCEMENTS,
@@ -39,6 +39,7 @@ import type {
   DirectMessage,
   FeedPost,
   HackathonEventListing,
+  HackathonMilestone,
   HackathonTeam,
   LearningHub,
   MessageThread,
@@ -178,6 +179,8 @@ interface CampusContextValue {
     title: string;
     hackathonName: string;
     pitch: string;
+    officialUrl?: string;
+    requirementsChecklist?: string[];
     requiredSkills: string[];
     rolesNeeded: string[];
     crossCollegeOpen: boolean;
@@ -188,6 +191,13 @@ interface CampusContextValue {
   applyToHackathon: (teamId: string, rolePitch: string) => void;
   reviewHackathonApplication: (teamId: string, appId: string, status: 'accepted' | 'declined') => void;
   toggleMilestone: (teamId: string, milestoneId: string) => void;
+  updateHackathonMilestone: (
+    teamId: string,
+    milestoneId: string,
+    updates: Partial<Pick<HackathonMilestone, 'done' | 'dueDate' | 'submissionUrl' | 'submittedBy' | 'title'>>
+  ) => void;
+  addHackathonMilestone: (teamId: string, title: string, dueDate: string) => void;
+  addHackathonDeadlineReminder: (teamId: string) => void;
   reminders: AcademicReminder[];
   addReminder: (input: { title: string; category: AcademicReminder['category']; dueDate: string }) => void;
   toggleReminder: (id: string) => void;
@@ -201,11 +211,28 @@ interface CampusContextValue {
   messages: DirectMessage[];
   activeThreadId: string;
   setActiveThreadId: (id: string) => void;
-  sendMessage: (threadId: string, body: string, attachment?: DirectMessage['attachment']) => void;
+  sendMessage: (
+    threadId: string,
+    body: string,
+    attachment?: DirectMessage['attachment'],
+    needType?: DirectMessage['needType']
+  ) => void;
   reactToMessage: (messageId: string, emoji: string) => void;
   togglePinMessage: (messageId: string) => void;
   toggleMuteThread: (threadId: string) => void;
   openDirectChatWithUser: (userId: string) => void;
+  createGroupDiscussion: (input: {
+    title: string;
+    type: MessageThread['type'];
+    participantIds: string[];
+    needsTags?: string[];
+    hubId?: string;
+    hackathonName?: string;
+    teamId?: string;
+  }) => string;
+  openHubChat: (hubId: string) => void;
+  openHackathonAllChat: (hackathonName: string) => void;
+  createTeamFromChat: (threadId: string, teamTitle: string, hackathonName: string) => void;
   opportunities: CampusOpportunity[];
   toggleRegisterOpportunity: (oppId: string) => void;
   safetyCheckIns: SafetyCheckIn[];
@@ -252,6 +279,59 @@ const TAB_TO_PATH: Record<NavTab, string> = {
 const PATH_TO_TAB: Record<string, NavTab> = Object.fromEntries(
   Object.entries(TAB_TO_PATH).map(([tab, path]) => [path, tab as NavTab])
 );
+
+function enrichHackathons(list: HackathonTeam[]): HackathonTeam[] {
+  return list.map((team) => {
+    const seedMatch = SEED_HACKATHONS.find((s) => s.id === team.id);
+    return {
+      ...team,
+      officialUrl: team.officialUrl || seedMatch?.officialUrl || 'https://sih.gov.in',
+      requirementsChecklist:
+        team.requirementsChecklist && team.requirementsChecklist.length > 0
+          ? team.requirementsChecklist
+          : seedMatch?.requirementsChecklist || [
+              'Problem Abstract PDF',
+              'Working Prototype GitHub Repo',
+              'Pitch Deck & Live Demo Video',
+            ],
+      milestones: team.milestones.map((m, idx) => {
+        const seedMs = seedMatch?.milestones.find((sm) => sm.id === m.id) || seedMatch?.milestones[idx];
+        return {
+          ...m,
+          dueDate: m.dueDate || seedMs?.dueDate || team.deadline || 'TBD',
+          submissionUrl: m.submissionUrl || seedMs?.submissionUrl,
+          submittedBy: m.submittedBy || seedMs?.submittedBy,
+        };
+      }),
+    };
+  });
+}
+
+function enrichEvents(list: HackathonEventListing[]): HackathonEventListing[] {
+  return list.map((ev) => {
+    const seedMatch = SEED_HACKATHON_EVENTS.find((s) => s.id === ev.id);
+    return {
+      ...ev,
+      officialUrl: ev.officialUrl || seedMatch?.officialUrl || 'https://sih.gov.in',
+      requirementsChecklist:
+        ev.requirementsChecklist && ev.requirementsChecklist.length > 0
+          ? ev.requirementsChecklist
+          : seedMatch?.requirementsChecklist || ['2–4 Members', 'Proposal PDF', 'Prototype + Demo'],
+    };
+  });
+}
+
+function mergeSeedThreads(list: MessageThread[]): MessageThread[] {
+  const existingIds = new Set(list.map((t) => t.id));
+  const missing = SEED_THREADS.filter((s) => !existingIds.has(s.id));
+  return missing.length > 0 ? [...list, ...missing] : list;
+}
+
+function mergeSeedMessages(list: DirectMessage[]): DirectMessage[] {
+  const existingIds = new Set(list.map((m) => m.id));
+  const missing = SEED_MESSAGES.filter((s) => !existingIds.has(s.id));
+  return missing.length > 0 ? [...list, ...missing] : list;
+}
 
 export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const location = useLocation();
@@ -300,11 +380,34 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [notifications, setNotifications] = useState<AppNotification[]>(SEED_NOTIFICATIONS);
   const [blockedUserIds, setBlockedUserIds] = useState<string[]>([]);
   const [serverHydrated, setServerHydrated] = useState<boolean>(false);
+  const localWriteLockUntilRef = useRef<number>(0);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [viewingStoryId, setViewingStoryId] = useState<string | null>(null);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
+
+  const applySharedSnapshot = (s: Record<string, any>) => {
+    if (Array.isArray(s.colleges)) setColleges(s.colleges);
+    if (Array.isArray(s.users)) setUsers(s.users);
+    if (Array.isArray(s.verifications)) setVerifications(s.verifications);
+    if (Array.isArray(s.posts)) setPosts(s.posts);
+    if (Array.isArray(s.stories)) setStories(s.stories);
+    if (Array.isArray(s.learningHubs)) setLearningHubs(s.learningHubs);
+    if (Array.isArray(s.odRequests)) setOdRequests(s.odRequests);
+    if (Array.isArray(s.announcements)) setAnnouncements(s.announcements);
+    if (Array.isArray(s.hackathons)) setHackathons(enrichHackathons(s.hackathons));
+    if (Array.isArray(s.hackathonEvents)) setHackathonEvents(enrichEvents(s.hackathonEvents));
+    if (Array.isArray(s.reminders)) setReminders(s.reminders);
+    if (Array.isArray(s.quizzes)) setQuizzes(s.quizzes);
+    if (Array.isArray(s.threads)) setThreads(mergeSeedThreads(s.threads));
+    if (Array.isArray(s.messages)) setMessages(mergeSeedMessages(s.messages));
+    if (Array.isArray(s.opportunities)) setOpportunities(s.opportunities);
+    if (Array.isArray(s.safetyCheckIns)) setSafetyCheckIns(s.safetyCheckIns);
+    if (Array.isArray(s.nearbyPresences)) setNearbyPresences(s.nearbyPresences);
+    if (Array.isArray(s.notifications)) setNotifications(s.notifications);
+    if (Array.isArray(s.auditLogs)) setAuditLogs(s.auditLogs);
+  };
 
   useEffect(() => {
     try {
@@ -326,12 +429,12 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (parsed.learningHubs) setLearningHubs(parsed.learningHubs);
         if (parsed.odRequests) setOdRequests(parsed.odRequests);
         if (parsed.announcements) setAnnouncements(parsed.announcements);
-        if (parsed.hackathons) setHackathons(parsed.hackathons);
-        if (parsed.hackathonEvents) setHackathonEvents(parsed.hackathonEvents);
+        if (parsed.hackathons) setHackathons(enrichHackathons(parsed.hackathons));
+        if (parsed.hackathonEvents) setHackathonEvents(enrichEvents(parsed.hackathonEvents));
         if (parsed.reminders) setReminders(parsed.reminders);
         if (parsed.quizzes) setQuizzes(parsed.quizzes);
-        if (parsed.threads) setThreads(parsed.threads);
-        if (parsed.messages) setMessages(parsed.messages);
+        if (parsed.threads) setThreads(mergeSeedThreads(parsed.threads));
+        if (parsed.messages) setMessages(mergeSeedMessages(parsed.messages));
         if (parsed.opportunities) setOpportunities(parsed.opportunities);
         if (parsed.safetyCheckIns) setSafetyCheckIns(parsed.safetyCheckIns);
         if (parsed.auditLogs) setAuditLogs(parsed.auditLogs);
@@ -341,28 +444,27 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } catch {
       // Ignore malformed storage
     }
-    // Also hydrate durable workspace snapshot from backend server if present
+    // Hydrate durable workspace snapshot from backend server so all phones share live state
     void fetchServerStateSnapshot().then((snap) => {
       if (snap && typeof snap === 'object') {
-        const s = snap as Record<string, any>;
-        if (Array.isArray(s.colleges)) setColleges(s.colleges);
-        if (Array.isArray(s.users)) setUsers(s.users);
-        if (Array.isArray(s.verifications)) setVerifications(s.verifications);
-        if (Array.isArray(s.posts)) setPosts(s.posts);
-        if (Array.isArray(s.stories)) setStories(s.stories);
-        if (Array.isArray(s.learningHubs)) setLearningHubs(s.learningHubs);
-        if (Array.isArray(s.odRequests)) setOdRequests(s.odRequests);
-        if (Array.isArray(s.announcements)) setAnnouncements(s.announcements);
-        if (Array.isArray(s.hackathons)) setHackathons(s.hackathons);
-        if (Array.isArray(s.threads)) setThreads(s.threads);
-        if (Array.isArray(s.messages)) setMessages(s.messages);
-        if (Array.isArray(s.nearbyPresences)) setNearbyPresences(s.nearbyPresences);
-        if (Array.isArray(s.notifications)) setNotifications(s.notifications);
-        if (Array.isArray(s.auditLogs)) setAuditLogs(s.auditLogs);
+        applySharedSnapshot(snap as Record<string, any>);
       }
       setServerHydrated(true);
     });
   }, []);
+
+  // Multi-mobile live cross-device sync (pulls remote updates from other students/admins every 5s)
+  useEffect(() => {
+    if (!serverHydrated) return;
+    const interval = setInterval(() => {
+      if (document.hidden || Date.now() < localWriteLockUntilRef.current) return;
+      void fetchServerStateSnapshot().then((snap) => {
+        if (!snap || typeof snap !== 'object' || Date.now() < localWriteLockUntilRef.current) return;
+        applySharedSnapshot(snap as Record<string, any>);
+      });
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [serverHydrated]);
 
   useEffect(() => {
     const payload = {
@@ -399,9 +501,10 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       // Ignore quota exceeded
     }
     if (!serverHydrated) return;
+    localWriteLockUntilRef.current = Date.now() + 2500;
     const timer = setTimeout(() => {
       void pushServerStateSnapshot(payload);
-    }, 650);
+    }, 350);
     return () => clearTimeout(timer);
   }, [
     serverHydrated,
@@ -1052,6 +1155,11 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       title: input.title,
       hackathonName: input.hackathonName,
       pitch: input.pitch,
+      officialUrl: input.officialUrl || 'https://sih.gov.in',
+      requirementsChecklist:
+        input.requirementsChecklist && input.requirementsChecklist.length > 0
+          ? input.requirementsChecklist
+          : ['Problem Abstract PDF', 'Working Prototype Repo', 'Pitch Deck & Demo Video'],
       requiredSkills: input.requiredSkills,
       rolesNeeded: input.rolesNeeded,
       memberIds: [currentUser.id],
@@ -1060,8 +1168,8 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       deadline: input.deadline,
       prizePool: input.prizePool,
       milestones: [
-        { id: `ms-${Date.now()}-1`, title: 'Core Architecture & Stack Setup', done: false },
-        { id: `ms-${Date.now()}-2`, title: 'Working Prototype & Demo Video', done: false },
+        { id: `ms-${Date.now()}-1`, title: 'Problem Abstract & Architecture', done: false, dueDate: input.deadline },
+        { id: `ms-${Date.now()}-2`, title: 'Working Prototype & Demo Video', done: false, dueDate: input.deadline },
       ],
       applications: [],
     };
@@ -1073,6 +1181,7 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         title: `${input.title.split('—')[0].trim()} Squad`,
         participantIds: [currentUser.id],
         teamId,
+        hackathonName: input.hackathonName,
         unreadCount: 0,
         lastActivity: 'Just now',
       },
@@ -1123,10 +1232,79 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setHackathons((prev) =>
       prev.map((team) =>
         team.id === teamId
-          ? { ...team, milestones: team.milestones.map((m) => (m.id === milestoneId ? { ...m, done: !m.done } : m)) }
+          ? {
+              ...team,
+              milestones: team.milestones.map((m) =>
+                m.id === milestoneId
+                  ? { ...m, done: !m.done, submittedBy: !m.done ? currentUser.fullName : undefined }
+                  : m
+              ),
+            }
           : team
       )
     );
+  };
+
+  const updateHackathonMilestone: CampusContextValue['updateHackathonMilestone'] = (teamId, milestoneId, updates) => {
+    setHackathons((prev) =>
+      prev.map((team) =>
+        team.id === teamId
+          ? {
+              ...team,
+              milestones: team.milestones.map((m) => (m.id === milestoneId ? { ...m, ...updates } : m)),
+            }
+          : team
+      )
+    );
+    showToast('Updated hackathon submission tracker');
+  };
+
+  const addHackathonMilestone = (teamId: string, msTitle: string, dueDate: string) => {
+    if (!msTitle.trim()) return;
+    setHackathons((prev) =>
+      prev.map((team) =>
+        team.id === teamId
+          ? {
+              ...team,
+              milestones: [
+                ...team.milestones,
+                { id: `ms-${Date.now()}`, title: msTitle.trim(), done: false, dueDate: dueDate || team.deadline },
+              ],
+            }
+          : team
+      )
+    );
+    showToast('Deliverable added to hackathon tracker');
+  };
+
+  const addHackathonDeadlineReminder = (teamId: string) => {
+    const team = hackathons.find((h) => h.id === teamId);
+    if (!team) return;
+    const pending = team.milestones.filter((m) => !m.done);
+    const nextItem = pending[0];
+    const summaryTitle = nextItem
+      ? `${team.hackathonName}: Submit "${nextItem.title}" (${pending.length} left${team.officialUrl ? ` • ${team.officialUrl}` : ''})`
+      : `${team.hackathonName}: Final Submission Check (${team.officialUrl || 'Portal'})`;
+    const due = nextItem?.dueDate || team.deadline;
+    setReminders((prev) => [
+      { id: `rem-hack-${Date.now()}`, title: summaryTitle, category: 'hackathon', dueDate: due, completed: false },
+      ...prev,
+    ]);
+    setNotifications((prev) => [
+      {
+        id: `not-hack-${Date.now()}`,
+        kind: 'hackathon',
+        title: `Reminder set: ${team.hackathonName}`,
+        body: nextItem
+          ? `Next due (${due}): ${nextItem.title}. ${pending.length} deliverables remaining.`
+          : `Final deadline ${team.deadline} scheduled.`,
+        createdAt: 'Just now',
+        read: false,
+        targetTab: 'study',
+      },
+      ...prev,
+    ]);
+    showToast(`Reminder saved for ${due} (check Study & Quizzes)!`);
   };
 
   const addReminder: CampusContextValue['addReminder'] = (input) => {
@@ -1156,13 +1334,19 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     showToast(`Added quiz "${quiz.title}"`);
   };
 
-  const sendMessage = (threadId: string, body: string, attachment?: DirectMessage['attachment']) => {
+  const sendMessage = (
+    threadId: string,
+    body: string,
+    attachment?: DirectMessage['attachment'],
+    needType: DirectMessage['needType'] = 'general'
+  ) => {
     if (!body.trim() && !attachment) return;
     const msg: DirectMessage = {
       id: `msg-${Date.now()}`,
       threadId,
       senderId: currentUser.id,
       body: body.trim() || `Shared ${attachment?.name}`,
+      needType,
       attachment,
       createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
@@ -1220,6 +1404,117 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setActiveThreadId(newId);
     }
     setActiveTab('messages');
+  };
+
+  const createGroupDiscussion: CampusContextValue['createGroupDiscussion'] = (input) => {
+    const newId = `th-grp-${Date.now()}`;
+    const members = Array.from(new Set([currentUser.id, ...input.participantIds]));
+    setThreads((prev) => [
+      {
+        id: newId,
+        type: input.type,
+        title: input.title,
+        participantIds: members,
+        needsTags: input.needsTags,
+        hubId: input.hubId,
+        hackathonName: input.hackathonName,
+        teamId: input.teamId,
+        unreadCount: 0,
+        lastActivity: 'Just now',
+      },
+      ...prev,
+    ]);
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `msg-init-${Date.now()}`,
+        threadId: newId,
+        senderId: currentUser.id,
+        needType: 'general',
+        body: `Started ${input.title} (${members.length} members). Share what you need, resources, or ideas here!`,
+        createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      },
+    ]);
+    setActiveThreadId(newId);
+    showToast(`Created "${input.title}"`);
+    return newId;
+  };
+
+  const openHubChat = (hubId: string) => {
+    const hub = learningHubs.find((h) => h.id === hubId);
+    if (!hub) return;
+    const existing = threads.find((t) => t.type === 'hub_room' && t.hubId === hubId);
+    if (existing) {
+      setActiveThreadId(existing.id);
+    } else {
+      createGroupDiscussion({
+        title: `${hub.name} Chat`,
+        type: 'hub_room',
+        participantIds: hub.memberIds,
+        hubId: hub.id,
+        needsTags: [hub.category, 'Study Notes', 'Doubts'],
+      });
+    }
+    setActiveTab('messages');
+  };
+
+  const openHackathonAllChat = (hackathonName: string) => {
+    const clean = hackathonName.trim();
+    const existing = threads.find(
+      (t) => t.type === 'hackathon_all' && (t.hackathonName || '').toLowerCase() === clean.toLowerCase()
+    );
+    if (existing) {
+      setActiveThreadId(existing.id);
+    } else {
+      const matchingMembers = hackathons
+        .filter((h) => h.hackathonName.toLowerCase() === clean.toLowerCase())
+        .flatMap((h) => h.memberIds);
+      createGroupDiscussion({
+        title: `${clean} — All Squads`,
+        type: 'hackathon_all',
+        participantIds: matchingMembers.length > 0 ? matchingMembers : users.slice(0, 5).map((u) => u.id),
+        hackathonName: clean,
+        needsTags: ['Team Roles Needed', 'Rules & Deadlines', 'Submission Help'],
+      });
+    }
+    setActiveTab('messages');
+  };
+
+  const createTeamFromChat = (threadId: string, teamTitle: string, hackName: string) => {
+    const thread = threads.find((t) => t.id === threadId);
+    if (!thread) return;
+    const teamId = `hack-${Date.now()}`;
+    const members = Array.from(new Set([currentUser.id, ...thread.participantIds]));
+    const newTeam: HackathonTeam = {
+      id: teamId,
+      creatorId: currentUser.id,
+      collegeId: currentUser.collegeId,
+      title: teamTitle.trim() || `${thread.title} Build Squad`,
+      hackathonName: hackName.trim() || 'Smart Campus GreenGrid Hack',
+      pitch: `Formed directly from CampusVerse chat "${thread.title}". Collaborating across skills to ship before deadline.`,
+      officialUrl: 'https://sih.gov.in',
+      requirementsChecklist: ['Abstract PDF', 'GitHub Repo + Prototype', 'Pitch Deck & Video'],
+      requiredSkills: ['React', 'Node.js', 'AI/ML'],
+      rolesNeeded: ['Presenter'],
+      memberIds: members,
+      maxMembers: Math.max(4, members.length),
+      crossCollegeOpen: true,
+      deadline: 'Dec 18, 2026',
+      prizePool: '₹3,00,000',
+      milestones: [
+        { id: `ms-${Date.now()}-1`, title: 'Problem Abstract & Tech Plan', done: false, dueDate: 'Dec 10, 2026' },
+        { id: `ms-${Date.now()}-2`, title: 'Working Prototype & Demo Video', done: false, dueDate: 'Dec 17, 2026' },
+      ],
+      applications: [],
+    };
+    setHackathons((prev) => [newTeam, ...prev]);
+    setThreads((prev) =>
+      prev.map((t) =>
+        t.id === threadId ? { ...t, teamId, hackathonName: newTeam.hackathonName, type: 'squad' } : t
+      )
+    );
+    awardXP(50, 15);
+    showToast(`Team "${newTeam.title}" created from chat! (+50 XP)`);
   };
 
   const toggleRegisterOpportunity = (oppId: string) => {
@@ -1442,6 +1737,9 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         applyToHackathon,
         reviewHackathonApplication,
         toggleMilestone,
+        updateHackathonMilestone,
+        addHackathonMilestone,
+        addHackathonDeadlineReminder,
         reminders,
         addReminder,
         toggleReminder,
@@ -1460,6 +1758,10 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         togglePinMessage,
         toggleMuteThread,
         openDirectChatWithUser,
+        createGroupDiscussion,
+        openHubChat,
+        openHackathonAllChat,
+        createTeamFromChat,
         opportunities,
         toggleRegisterOpportunity,
         safetyCheckIns,

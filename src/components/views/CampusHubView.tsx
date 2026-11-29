@@ -46,6 +46,10 @@ export const CampusHubView: React.FC = () => {
     currentUser,
     users,
     posts,
+    stories,
+    threads,
+    messages,
+    hackathons,
     dismissPostReport,
     deletePost,
     verifications,
@@ -85,6 +89,7 @@ export const CampusHubView: React.FC = () => {
   const [newColCity, setNewColCity] = useState('');
   const [inspectingDoc, setInspectingDoc] = useState<VerificationSubmission | null>(null);
   const [adminStudentSearch, setAdminStudentSearch] = useState('');
+  const [verifFilter, setVerifFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
 
   const collegeAnnouncements = announcements.filter(
     (a) =>
@@ -528,6 +533,42 @@ export const CampusHubView: React.FC = () => {
       {/* TAB 4: STUDENT ID VERIFICATION + ADMIN PORTAL */}
       {subTab === 'admin' && (
         <div className="space-y-6">
+          {/* Admin Stored Data & Pending / Done KPI Summary */}
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+            {[
+              {
+                label: 'Pending Verification',
+                value: visibleVerifications.filter((v) => v.status === 'pending_verification' || v.status === 'under_review').length,
+                tone: 'border-amber-400/35 bg-amber-500/10 text-amber-300',
+              },
+              {
+                label: 'Done / Approved',
+                value: visibleVerifications.filter((v) => v.status === 'approved').length,
+                tone: 'border-emerald-400/35 bg-emerald-500/10 text-emerald-300',
+              },
+              {
+                label: 'Rejected / Retry',
+                value: visibleVerifications.filter((v) => v.status === 'rejected').length,
+                tone: 'border-rose-400/35 bg-rose-500/10 text-rose-300',
+              },
+              {
+                label: 'Posts & Stories',
+                value: `${posts.length} / ${stories.length}`,
+                tone: 'border-fuchsia-400/35 bg-fuchsia-500/10 text-fuchsia-300',
+              },
+              {
+                label: 'Chats / Hack Squads',
+                value: `${messages.length} msgs • ${hackathons.length}`,
+                tone: 'border-cyan-400/35 bg-cyan-500/10 text-cyan-300',
+              },
+            ].map((kpi) => (
+              <div key={kpi.label} className={`rounded-2xl border p-3.5 ${kpi.tone}`}>
+                <p className="text-[10px] font-bold uppercase tracking-wider opacity-85">{kpi.label}</p>
+                <p className="mt-1 font-display text-lg font-extrabold text-white">{kpi.value}</p>
+              </div>
+            ))}
+          </div>
+
           {/* Private Student Identity Verification Queue */}
           <div className="glass-3d rounded-3xl p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -540,14 +581,30 @@ export const CampusHubView: React.FC = () => {
                   Restricted to authorized College Administrators ({activeCollege.shortName}) & Platform Super Admin.
                 </p>
               </div>
-              {!canVerifyStudents && (
-                <button
-                  onClick={() => setIsAuthModalOpen(true)}
-                  className="ig-btn-gradient rounded-2xl px-4 py-2 text-xs font-semibold text-white"
-                >
-                  Sign In as College Admin
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {canVerifyStudents &&
+                  (['all', 'pending', 'approved', 'rejected'] as const).map((vf) => (
+                    <button
+                      key={vf}
+                      onClick={() => setVerifFilter(vf)}
+                      className={`rounded-full px-3 py-1 text-[11px] font-semibold capitalize ${
+                        verifFilter === vf
+                          ? 'ig-btn-gradient text-white'
+                          : 'border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      {vf === 'approved' ? 'Done / Approved' : vf}
+                    </button>
+                  ))}
+                {!canVerifyStudents && (
+                  <button
+                    onClick={() => setIsAuthModalOpen(true)}
+                    className="ig-btn-gradient rounded-2xl px-4 py-2 text-xs font-semibold text-white"
+                  >
+                    Sign In as College Admin
+                  </button>
+                )}
+              </div>
             </div>
 
             {!canVerifyStudents ? (
@@ -557,7 +614,16 @@ export const CampusHubView: React.FC = () => {
               </div>
             ) : (
               <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
-                {visibleVerifications.map((sub) => (
+                {visibleVerifications
+                  .filter((sub) => {
+                    if (verifFilter === 'pending') {
+                      return sub.status === 'pending_verification' || sub.status === 'under_review';
+                    }
+                    if (verifFilter === 'approved') return sub.status === 'approved';
+                    if (verifFilter === 'rejected') return sub.status === 'rejected';
+                    return true;
+                  })
+                  .map((sub) => (
                   <div
                     key={sub.id}
                     className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.04] p-4"
@@ -748,6 +814,22 @@ export const CampusHubView: React.FC = () => {
                       ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+            {canVerifyStudents && (
+              <div className="mt-4 grid grid-cols-1 gap-3 border-t border-white/10 pt-4 text-xs md:grid-cols-2">
+                <div className="rounded-2xl bg-white/[0.03] p-3.5">
+                  <p className="mb-1.5 font-bold text-white">Stored Stories & Posts Summary</p>
+                  <p className="text-slate-300">
+                    Active Stories: <strong>{stories.length}</strong> • Feed Posts & Reels: <strong>{posts.length}</strong> • Hackathon Teams: <strong>{hackathons.length}</strong>
+                  </p>
+                </div>
+                <div className="rounded-2xl bg-white/[0.03] p-3.5">
+                  <p className="mb-1.5 font-bold text-white">Stored Chat Rooms & History</p>
+                  <p className="text-slate-300">
+                    Active Rooms: <strong>{threads.length}</strong> (Personal, Groups, Hubs & Hackathon Rooms) • Total Stored Messages: <strong>{messages.length}</strong>
+                  </p>
+                </div>
               </div>
             )}
           </div>

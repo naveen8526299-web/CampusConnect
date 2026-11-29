@@ -2,13 +2,16 @@ import React, { useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   BadgeCheck,
+  BookOpen,
   Building2,
   Compass,
   ExternalLink,
   EyeOff,
   Globe,
+  GraduationCap,
   Hand,
   HeartHandshake,
+  Hospital,
   Layers,
   MapPin,
   Maximize2,
@@ -20,6 +23,7 @@ import {
   Radar,
   Route,
   Search,
+  ShoppingBag,
   Star,
   TreePine,
   UserCheck,
@@ -41,9 +45,9 @@ const RATHINAM_ORIGIN = {
 
 const SVG_WIDTH = 1200;
 const SVG_HEIGHT = 840;
-const CENTER_X = SVG_WIDTH / 2; // 600
-const CENTER_Y = SVG_HEIGHT / 2; // 420
-const UNITS_PER_KM = 7.4; // 50 km circle radius = 370 SVG units (fits cleanly in 840px height)
+const CENTER_X = SVG_WIDTH / 2;
+const CENTER_Y = SVG_HEIGHT / 2;
+const UNITS_PER_KM = 7.4;
 const KM_PER_DEG_LAT = 110.6;
 const KM_PER_DEG_LNG = 109.3;
 
@@ -65,7 +69,7 @@ function projectLatLng(lat: number, lng: number) {
 }
 
 function getCompassBearing(dxKm: number, dyKm: number): string {
-  if (Math.hypot(dxKm, dyKm) < 0.5) return 'Center';
+  if (Math.hypot(dxKm, dyKm) < 0.4) return 'Center';
   const deg = (Math.atan2(dxKm, dyKm) * 180) / Math.PI;
   const norm = (deg + 360) % 360;
   const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
@@ -80,15 +84,18 @@ function googleMapsDirectionsUrl(destLat: number, destLng: number) {
   return `https://www.google.com/maps/dir/?api=1&origin=${RATHINAM_ORIGIN.lat},${RATHINAM_ORIGIN.lng}&destination=${destLat},${destLng}`;
 }
 
+type PlaceCategory = 'anchor' | 'education' | 'library' | 'shop' | 'medical' | 'transit' | 'town' | 'nature';
+
 interface CoimbatoreLandmark {
   id: string;
   name: string;
   shortLabel: string;
-  category: 'anchor' | 'campus' | 'city_hub' | 'town' | 'transit' | 'nature';
+  category: PlaceCategory;
   lat: number;
   lng: number;
   minZoomForLabel: number;
   routeHighway: string;
+  hoursOrInfo: string;
   description: string;
   highlights: string[];
   mapsQuery: string;
@@ -97,137 +104,348 @@ interface CoimbatoreLandmark {
 const COIMBATORE_50KM_PLACES: CoimbatoreLandmark[] = [
   {
     id: 'cbe-rathinam',
-    name: 'Rathinam College (Techzone Campus)',
+    name: 'Rathinam College & Techzone Campus',
     shortLabel: 'Rathinam Clg • 0 km',
     category: 'anchor',
     lat: 10.9346,
     lng: 76.9786,
     minZoomForLabel: 0.5,
     routeHighway: 'NH 83 Pollachi Main Rd • Eachanari',
+    hoursOrInfo: 'Main Campus Center • 24x7 Security Gate',
     description:
-      'Primary anchor center for the Coimbatore 50 km CampusVerse map. Integrated Arts, Science, Engineering & IT SEZ Techzone in Eachanari.',
-    highlights: ['0.0 km Center', 'NH 83 Frontage', 'SEZ IT Park', '1.6 km to L&T Bypass'],
+      'Center anchor of the Coimbatore 50 km CampusVerse map. Integrated Arts, Science, Engineering & IT SEZ Techzone in Eachanari.',
+    highlights: ['0.0 km Center', 'NH 83 Frontage', 'SEZ Tech Park', 'Innovation Block'],
     mapsQuery: 'Rathinam College of Arts and Science, Eachanari, Coimbatore',
   },
+  // Libraries
   {
-    id: 'cbe-eachanari',
-    name: 'Eachanari Temple & L&T Bypass Jn',
-    shortLabel: 'Eachanari Jn',
-    category: 'city_hub',
-    lat: 10.9485,
-    lng: 76.9815,
-    minZoomForLabel: 1.75,
-    routeHighway: 'NH 83 × L&T Bypass',
-    description: 'Immediate transit gateway just north of Rathinam College linking Pollachi Road with the Coimbatore Bypass.',
-    highlights: ['1.6 km N', 'Bus & Auto Hub', 'L&T Bypass Access'],
-    mapsQuery: 'Eachanari Vinayagar Temple, Coimbatore',
+    id: 'cbe-lib-rathinam',
+    name: 'Rathinam Central Digital Library',
+    shortLabel: 'Rathinam Library',
+    category: 'library',
+    lat: 10.9372,
+    lng: 76.9802,
+    minZoomForLabel: 1.9,
+    routeHighway: 'Pollachi Main Rd • Inside Campus North',
+    hoursOrInfo: 'Open 8:00 AM – 10:00 PM (Exam Wi-Fi Zone)',
+    description: 'High-speed Wi-Fi study hall, IEEE/Springer digital journals, and silent group pods right inside Techzone.',
+    highlights: ['0.3 km NE', 'Wi-Fi Study Pods', 'IEEE Digital Access'],
+    mapsQuery: 'Rathinam Central Library, Eachanari, Coimbatore',
   },
   {
-    id: 'cbe-malumichampatti',
-    name: 'Malumichampatti & Othakkalmandapam',
-    shortLabel: 'Malumichampatti',
-    category: 'campus',
-    lat: 10.902,
-    lng: 76.989,
-    minZoomForLabel: 1.75,
-    routeHighway: 'NH 83 South Corridor',
-    description: 'Southern university cluster & industrial tech corridor 3.8 km down Pollachi Main Road from Rathinam.',
-    highlights: ['3.8 km S', 'Engineering Cluster', 'Student Hostels'],
-    mapsQuery: 'Malumichampatti, Coimbatore, Tamil Nadu',
+    id: 'cbe-lib-central',
+    name: 'Coimbatore District Central Library',
+    shortLabel: 'District Library',
+    category: 'library',
+    lat: 10.9965,
+    lng: 76.9602,
+    minZoomForLabel: 1.65,
+    routeHighway: 'Big Bazaar St / Town Hall Rd',
+    hoursOrInfo: 'Open 8:00 AM – 8:00 PM (Govt Free Pass)',
+    description: 'Historic public central library near Town Hall / Ukkadam stocked with UPSC, GATE, TNPSC, and engineering volumes.',
+    highlights: ['7.1 km N', 'Quiet Reading Hall', 'Competitive Exam Books'],
+    mapsQuery: 'District Central Library, Coimbatore, Tamil Nadu',
   },
   {
-    id: 'cbe-sundarapuram',
-    name: 'Sundarapuram & Kurichi Lake',
-    shortLabel: 'Sundarapuram',
-    category: 'city_hub',
+    id: 'cbe-lib-psg',
+    name: 'PSG Tech GRD Memorial Library',
+    shortLabel: 'PSG Library',
+    category: 'library',
+    lat: 11.0246,
+    lng: 77.0028,
+    minZoomForLabel: 1.65,
+    routeHighway: 'Avinashi Rd • Peelamedu',
+    hoursOrInfo: '8:00 AM – 9:00 PM (Academic Pass)',
+    description: 'Premier technical reference library & e-journal center along Avinashi Road.',
+    highlights: ['10.3 km NNE', 'CS & Robotics Journals', 'Avinashi Rd Bus'],
+    mapsQuery: 'GRD Memorial Library PSG Tech, Peelamedu, Coimbatore',
+  },
+  {
+    id: 'cbe-lib-bu',
+    name: 'Bharathiar University Arignar Anna Library',
+    shortLabel: 'Bharathiar Library',
+    category: 'library',
+    lat: 11.0385,
+    lng: 76.8792,
+    minZoomForLabel: 1.6,
+    routeHighway: 'Marudhamalai Main Rd',
+    hoursOrInfo: '8:30 AM – 7:30 PM (Research & PhD Wing)',
+    description: 'Peaceful hillside research library housing theses, Shodhganga archives, and AI/Science journals.',
+    highlights: ['15.8 km NW', 'Thesis Archive', 'Marudhamalai Route'],
+    mapsQuery: 'Bharathiar University Central Library, Coimbatore',
+  },
+  // Education & Coaching Centers
+  {
+    id: 'cbe-edu-karpagam',
+    name: 'Karpagam Academy & Tech Corridor',
+    shortLabel: 'Karpagam Clg',
+    category: 'education',
+    lat: 10.892,
+    lng: 76.993,
+    minZoomForLabel: 1.65,
+    routeHighway: 'NH 83 Eachanari–Pollachi Rd',
+    hoursOrInfo: 'South Tech Campus Hub',
+    description: 'Major neighboring engineering & arts university hub south of Rathinam along Pollachi Main Road.',
+    highlights: ['5.0 km S', 'Pollachi Highway', 'Inter-College Events'],
+    mapsQuery: 'Karpagam Academy of Higher Education, Eachanari, Coimbatore',
+  },
+  {
+    id: 'cbe-edu-amrita',
+    name: 'Amrita Vishwa Vidyapeetham (Ettimadai)',
+    shortLabel: 'Amrita Univ',
+    category: 'education',
+    lat: 10.9026,
+    lng: 76.9006,
+    minZoomForLabel: 1.0,
+    routeHighway: 'NH 544 Ettimadai Hill Loop',
+    hoursOrInfo: 'Multi-Disciplinary Deemed University',
+    description: 'Renowned foothill engineering campus at Ettimadai 9.2 km southwest near the Kerala pass.',
+    highlights: ['9.2 km SW', 'Cybersecurity & Robotics', 'Ettimadai Train Stop'],
+    mapsQuery: 'Amrita Vishwa Vidyapeetham, Ettimadai, Coimbatore',
+  },
+  {
+    id: 'cbe-edu-skcet',
+    name: 'Kovaipudur • Sri Krishna Education Belt',
+    shortLabel: 'Kovaipudur Ed Hub',
+    category: 'education',
+    lat: 10.936,
+    lng: 76.912,
+    minZoomForLabel: 1.0,
+    routeHighway: 'Kovaipudur–Perur Main Rd',
+    hoursOrInfo: 'Foothills Student Hostel & College Belt',
+    description: 'Breezy western education & hostel suburb home to SKCET, VLB, and tech student PGs.',
+    highlights: ['7.3 km W', 'Student Hostels', 'Hillside Cafés'],
+    mapsQuery: 'Kovaipudur, Coimbatore, Tamil Nadu',
+  },
+  {
+    id: 'cbe-edu-coaching',
+    name: 'Gandhipuram GATE / UPSC / Coding Center',
+    shortLabel: 'CBD Coaching Hub',
+    category: 'education',
+    lat: 11.0185,
+    lng: 76.9665,
+    minZoomForLabel: 1.7,
+    routeHighway: '100 Feet Rd × Crosscut Rd',
+    hoursOrInfo: '7:00 AM – 9:00 PM (Weekend & Evening Batches)',
+    description: 'Dense cluster of GATE, CAT, UPSC, IELTS, and full-stack software training institutes.',
+    highlights: ['9.4 km N', 'Direct Bus from Rathinam', 'Study Materials'],
+    mapsQuery: 'Gandhipuram 100 Feet Road, Coimbatore',
+  },
+  {
+    id: 'cbe-edu-tnau',
+    name: 'TNAU (Tamil Nadu Agricultural University)',
+    shortLabel: 'TNAU Campus',
+    category: 'education',
+    lat: 11.012,
+    lng: 76.935,
+    minZoomForLabel: 1.5,
+    routeHighway: 'Lawley Rd × Marudhamalai Rd',
+    hoursOrInfo: 'Botanical & AgriTech Research University',
+    description: 'Iconic green campus with agri-drone research, botanical gardens, and startup incubators.',
+    highlights: ['9.8 km NNW', 'AgriTech Incubator', 'Botanical Park'],
+    mapsQuery: 'Tamil Nadu Agricultural University, Coimbatore',
+  },
+  {
+    id: 'cbe-edu-saravanampatti',
+    name: 'Saravanampatti IT SEZ • KCT & SNS',
+    shortLabel: 'Saravanampatti',
+    category: 'education',
+    lat: 11.079,
+    lng: 77.001,
+    minZoomForLabel: 1.0,
+    routeHighway: 'NH 948 Sathyamangalam Rd',
+    hoursOrInfo: 'IT Park + Engineering Campus Belt',
+    description: 'North Coimbatore tech & college hub (CHIL SEZ, Cognizant, Bosch, KCT, SNS) rich with internships.',
+    highlights: ['16.2 km N', 'CHIL SEZ IT Park', 'Hackathons & Internships'],
+    mapsQuery: 'Saravanampatti IT Park, Coimbatore, Tamil Nadu',
+  },
+  // Shops, Markets, Malls & Print Essentials
+  {
+    id: 'cbe-shop-eachanari',
+    name: 'Eachanari Stationery, Xerox & Hostel Bazaar',
+    shortLabel: 'Eachanari Shops',
+    category: 'shop',
+    lat: 10.9465,
+    lng: 76.9795,
+    minZoomForLabel: 1.85,
+    routeHighway: 'NH 83 Eachanari Junction',
+    hoursOrInfo: 'Open 7:00 AM – 10:30 PM Daily',
+    description: 'Immediate student shops right outside Rathinam: thesis binding/print shops, lab coats, pharmacies, ATMs & late-night tea.',
+    highlights: ['1.3 km N', 'Print & Project Binding', 'Budget Student Mess'],
+    mapsQuery: 'Eachanari Market, Pollachi Road, Coimbatore',
+  },
+  {
+    id: 'cbe-shop-sundarapuram',
+    name: 'Sundarapuram Bazaar & Kurichi Tank',
+    shortLabel: 'Sundarapuram Shops',
+    category: 'shop',
     lat: 10.971,
     lng: 76.97,
     minZoomForLabel: 1.75,
     routeHighway: 'NH 83 Pollachi–Ukkadam Rd',
-    description: 'Dense residential, PG, and retail hub midway between Eachanari and Ukkadam by Kurichi Kulam.',
-    highlights: ['4.1 km N', 'Kurichi Lakefront', 'Frequent Town Buses'],
-    mapsQuery: 'Sundarapuram, Coimbatore, Tamil Nadu',
+    hoursOrInfo: 'Supermarkets, Bakery & PG Hub',
+    description: 'Bustling retail, supermarket, electronics repair, and PG hostel strip north of Eachanari.',
+    highlights: ['4.1 km N', 'Groceries & Hostels', 'Kurichi Lake Walk'],
+    mapsQuery: 'Sundarapuram Market, Coimbatore, Tamil Nadu',
   },
   {
-    id: 'cbe-madukkarai',
-    name: 'Madukkarai • NH 544 Bypass',
-    shortLabel: 'Madukkarai',
-    category: 'town',
-    lat: 10.904,
-    lng: 76.942,
-    minZoomForLabel: 1.65,
-    routeHighway: 'NH 544 Kochi–Salem Hwy',
-    description: 'Key western gateway town along the L&T Bypass leading toward Walayar and Palakkad.',
-    highlights: ['5.2 km SW', 'NH 544 Interchange', 'Railway Station'],
-    mapsQuery: 'Madukkarai, Coimbatore, Tamil Nadu',
+    id: 'cbe-shop-townhall',
+    name: 'Kovai Book Street & Town Hall Market',
+    shortLabel: 'Book St & Town Hall',
+    category: 'shop',
+    lat: 10.999,
+    lng: 76.9605,
+    minZoomForLabel: 1.7,
+    routeHighway: 'Oppanakara St / Raja St',
+    hoursOrInfo: 'Second-hand & New Textbooks • Lab Kits',
+    description: 'Coimbatore’s famous Oppanakara & Raja Street bookshops, Arduino/IoT parts wholesale, and clothing bazaar.',
+    highlights: ['7.4 km N', 'Engineering Textbooks', 'Electronics Components'],
+    mapsQuery: 'Town Hall Oppanakara Street, Coimbatore',
   },
   {
-    id: 'cbe-kovaipudur',
-    name: 'Kovaipudur ("Little Ooty")',
-    shortLabel: 'Kovaipudur',
-    category: 'campus',
-    lat: 10.936,
-    lng: 76.912,
+    id: 'cbe-shop-crosscut',
+    name: 'Crosscut & 100 Ft Rd Laptop/Tech Market',
+    shortLabel: '100 Ft Tech Shops',
+    category: 'shop',
+    lat: 11.0195,
+    lng: 76.9615,
+    minZoomForLabel: 1.6,
+    routeHighway: '100 Feet Rd × Crosscut Rd, Gandhipuram',
+    hoursOrInfo: '10:00 AM – 9:30 PM',
+    description: 'Top spot for laptops, SSD upgrades, microcontroller parts, camera rentals, and student gear.',
+    highlights: ['9.6 km N', 'Laptop Service & Parts', 'Gadgets & Accessories'],
+    mapsQuery: '100 Feet Road Gandhipuram Computer Market, Coimbatore',
+  },
+  {
+    id: 'cbe-shop-brookefields',
+    name: 'Brookefields Mall & RS Puram Cafés',
+    shortLabel: 'Brookefields Mall',
+    category: 'shop',
+    lat: 11.0086,
+    lng: 76.9598,
     minZoomForLabel: 1.0,
-    routeHighway: 'Perur–Madukkarai Hill Link',
-    description: 'Breezy Western Ghats foothill suburb home to multiple colleges and student apartments west of Rathinam.',
-    highlights: ['7.3 km W', 'Cool Microclimate', 'Campus Cluster'],
-    mapsQuery: 'Kovaipudur, Coimbatore, Tamil Nadu',
+    routeHighway: 'Krishnasamy Rd / Brookebond Rd',
+    hoursOrInfo: '10:00 AM – 10:30 PM (Mall, Multiplex & Food Court)',
+    description: 'Central Coimbatore mall, cinemas, co-working cafés, and weekend hangout hub by RS Puram.',
+    highlights: ['8.4 km N', 'Food Court & Cinemas', 'RS Puram Cafés'],
+    mapsQuery: 'Brookefields Mall, Coimbatore',
   },
   {
-    id: 'cbe-ukkadam',
-    name: 'Ukkadam Bus Stand & Valankulam',
+    id: 'cbe-shop-funmall',
+    name: 'Fun Republic Mall & TIDEL Tech Plaza',
+    shortLabel: 'Fun Mall / TIDEL',
+    category: 'shop',
+    lat: 11.0249,
+    lng: 77.0196,
+    minZoomForLabel: 1.55,
+    routeHighway: 'Avinashi Rd • Peelamedu',
+    hoursOrInfo: '10:00 AM – 10:30 PM',
+    description: 'Major eastern shopping mall right beside TIDEL Park, startups, and Hope College junction.',
+    highlights: ['11.0 km NNE', 'Avinashi Rd Highway', 'Startup Hangouts'],
+    mapsQuery: 'Fun Republic Mall, Avinashi Road, Coimbatore',
+  },
+  {
+    id: 'cbe-shop-prozone',
+    name: 'Prozone Mall & Sathy Retail Corridor',
+    shortLabel: 'Prozone Mall',
+    category: 'shop',
+    lat: 11.0544,
+    lng: 76.9942,
+    minZoomForLabel: 1.0,
+    routeHighway: 'Sathy Rd • Saravanampatti Approach',
+    hoursOrInfo: '10:00 AM – 10:30 PM',
+    description: 'North Coimbatore’s largest open-air mall serving Saravanampatti IT Park & college hostels.',
+    highlights: ['13.4 km N', 'Hypermarket & IMAX', 'Sathy Rd Bus'],
+    mapsQuery: 'Prozone Mall, Sathy Road, Coimbatore',
+  },
+  // Medical & Transit Essentials
+  {
+    id: 'cbe-med-cmch',
+    name: 'Coimbatore Medical College Hospital (CMCH)',
+    shortLabel: 'CMCH Hospital',
+    category: 'medical',
+    lat: 10.9964,
+    lng: 76.9708,
+    minZoomForLabel: 1.6,
+    routeHighway: 'Trichy Rd • Near Railway Jn',
+    hoursOrInfo: '24x7 Emergency & Trauma Care',
+    description: 'Major 24x7 government teaching hospital just off Trichy Road & Railway Station.',
+    highlights: ['6.9 km N', '24x7 Emergency', 'Trichy Rd Access'],
+    mapsQuery: 'Coimbatore Medical College Hospital, Trichy Road, Coimbatore',
+  },
+  {
+    id: 'cbe-med-kmch',
+    name: 'KMCH & PSG Hospitals Emergency Hubs',
+    shortLabel: 'KMCH / PSG Med',
+    category: 'medical',
+    lat: 11.0412,
+    lng: 77.0405,
+    minZoomForLabel: 1.0,
+    routeHighway: 'Avinashi Rd • Sitra / Peelamedu',
+    hoursOrInfo: '24x7 Multi-Specialty Emergency',
+    description: 'Leading eastern multi-specialty medical campus right along Avinashi Road near Airport.',
+    highlights: ['13.6 km NE', '24x7 Ambulance', 'Near CJB Airport'],
+    mapsQuery: 'KMCH Hospital, Avinashi Road, Coimbatore',
+  },
+  {
+    id: 'cbe-trn-ukkadam',
+    name: 'Ukkadam & Podanur Railway/Bus Hub',
     shortLabel: 'Ukkadam Hub',
     category: 'transit',
-    lat: 10.996,
+    lat: 10.992,
     lng: 76.961,
-    minZoomForLabel: 1.75,
-    routeHighway: 'NH 83 × Trichy Rd Junction',
-    description: 'Southern city terminus connecting Pollachi, Palakkad, Town Hall, and all Rathinam buses via NH 83.',
-    highlights: ['7.1 km N', 'Valankulam Lake', 'Intercity Bus Terminus'],
+    minZoomForLabel: 1.7,
+    routeHighway: 'NH 83 × Bypass Interchange',
+    hoursOrInfo: '24x7 Bus & Auto Terminus',
+    description: 'Nearest major bus hub north of Rathinam connecting Pollachi, Palakkad, and city buses every 5 minutes.',
+    highlights: ['6.7 km N', 'Podanur Rail 2 km E', 'Pollachi & Town Buses'],
     mapsQuery: 'Ukkadam Bus Stand, Coimbatore',
   },
   {
-    id: 'cbe-gandhipuram',
-    name: 'Gandhipuram • RS Puram & Railway Jn',
-    shortLabel: 'Coimbatore CBD',
-    category: 'city_hub',
-    lat: 11.0168,
-    lng: 76.9558,
-    minZoomForLabel: 1.0,
-    routeHighway: 'Crosscut Rd / Race Course / Avinashi Rd',
-    description: 'Coimbatore city heartland: Central Bus Stand, RS Puram cafés, Race Course walking loop, and CBE Railway Junction.',
-    highlights: ['9.4 km N', 'CBE Railway Jn', 'Central Bus Terminus'],
-    mapsQuery: 'Gandhipuram, Coimbatore, Tamil Nadu',
-  },
-  {
-    id: 'cbe-singanallur',
-    name: 'Singanallur & Trichy Rd',
-    shortLabel: 'Singanallur',
-    category: 'city_hub',
-    lat: 10.999,
-    lng: 77.029,
-    minZoomForLabel: 1.8,
-    routeHighway: 'NH 81 Trichy Road',
-    description: 'Eastern transit & biodiversity lake belt linking Trichy Road with Bypass Road and Sulur.',
-    highlights: ['9.0 km NE', 'Singanallur Lake', 'East Bus Terminal'],
-    mapsQuery: 'Singanallur, Coimbatore, Tamil Nadu',
-  },
-  {
-    id: 'cbe-peelamedu',
-    name: 'Peelamedu • PSG Tech & Airport (CJB)',
-    shortLabel: 'Peelamedu / CJB',
+    id: 'cbe-trn-cbejn',
+    name: 'Coimbatore Junction Railway Station',
+    shortLabel: 'CBE Railway Jn',
     category: 'transit',
-    lat: 11.028,
-    lng: 77.028,
-    minZoomForLabel: 1.0,
-    routeHighway: 'Avinashi Road • TIDEL Park • CJB',
-    description: 'Premier educational & tech corridor housing Coimbatore International Airport (CJB), TIDEL Park, CODISSIA, and PSG/CIT.',
-    highlights: ['11.7 km NE', 'Coimbatore Airport', 'TIDEL Park & Startups'],
-    mapsQuery: 'Peelamedu, Coimbatore International Airport, Tamil Nadu',
+    lat: 10.997,
+    lng: 76.9665,
+    minZoomForLabel: 1.6,
+    routeHighway: 'State Bank Rd • City Center',
+    hoursOrInfo: '24x7 Express Trains (Chennai / Bengaluru / Kochi)',
+    description: 'Primary railway junction just 7.1 km north of Rathinam College along Pollachi–State Bank road.',
+    highlights: ['7.1 km N', 'Vande Bharat Hub', 'Prepaid Auto Stand'],
+    mapsQuery: 'Coimbatore Junction Railway Station',
   },
   {
-    id: 'cbe-kinathukadavu',
+    id: 'cbe-trn-airport',
+    name: 'Coimbatore International Airport (CJB)',
+    shortLabel: 'Airport (CJB)',
+    category: 'transit',
+    lat: 11.0298,
+    lng: 77.0434,
+    minZoomForLabel: 1.0,
+    routeHighway: 'Avinashi Rd • Sitra Peelamedu',
+    hoursOrInfo: '24x7 Domestic & International Terminal',
+    description: 'Airport gateway serving hackathon visitors & startups via Avinashi Road or L&T Bypass.',
+    highlights: ['12.7 km NE', '25 min via Bypass', 'RedTaxi / Bus'],
+    mapsQuery: 'Coimbatore International Airport',
+  },
+  {
+    id: 'cbe-trn-walayar',
+    name: 'Walayar Checkpost (TN–Kerala Border)',
+    shortLabel: 'Walayar Border',
+    category: 'transit',
+    lat: 10.848,
+    lng: 76.845,
+    minZoomForLabel: 1.0,
+    routeHighway: 'NH 544 Palakkad Gap',
+    hoursOrInfo: '24x7 Interstate Highway Gate',
+    description: 'Scenic Palakkad Gap border pass 17.5 km southwest connecting Coimbatore with Kerala.',
+    highlights: ['17.5 km SW', 'Kerala Border', 'NH 544 4-Lane'],
+    mapsQuery: 'Walayar Checkpost, Tamil Nadu Kerala Border',
+  },
+  // Outer 15-50 km Towns & Scenic Campuses
+  {
+    id: 'cbe-twn-kinathukadavu',
     name: 'Kinathukadavu (NH 83 South)',
     shortLabel: 'Kinathukadavu',
     category: 'town',
@@ -235,77 +453,13 @@ const COIMBATORE_50KM_PLACES: CoimbatoreLandmark[] = [
     lng: 77.018,
     minZoomForLabel: 1.0,
     routeHighway: 'NH 83 Coimbatore–Pollachi Hwy',
-    description: 'Semi-urban agricultural & industrial town midway on the 4-lane Pollachi highway south of Rathinam.',
-    highlights: ['13.2 km S', 'NH 83 4-Lane', 'Commuter Corridor'],
+    hoursOrInfo: 'Southern Commuter & Market Town',
+    description: 'Growing residential & farm-market town midway between Rathinam College and Pollachi.',
+    highlights: ['13.2 km S', '4-Lane NH 83', 'Direct Pollachi Buses'],
     mapsQuery: 'Kinathukadavu, Tamil Nadu',
   },
   {
-    id: 'cbe-saravanampatti',
-    name: 'Saravanampatti IT Park & KCT',
-    shortLabel: 'Saravanampatti',
-    category: 'campus',
-    lat: 11.079,
-    lng: 77.001,
-    minZoomForLabel: 1.0,
-    routeHighway: 'Sathyamangalam Rd (NH 948)',
-    description: 'North Coimbatore IT & SEZ hub (CHIL SEZ, Cognizant, Bosch, KCT/SNS campuses) rich with internships & hackathons.',
-    highlights: ['16.2 km N', 'CHIL SEZ IT Park', 'KCT & Tech Meetups'],
-    mapsQuery: 'Saravanampatti, Coimbatore, Tamil Nadu',
-  },
-  {
-    id: 'cbe-thondamuthur',
-    name: 'Thondamuthur & Siruvani Valley',
-    shortLabel: 'Thondamuthur',
-    category: 'nature',
-    lat: 10.992,
-    lng: 76.846,
-    minZoomForLabel: 1.0,
-    routeHighway: 'Siruvani Main Road',
-    description: 'Green agricultural belt on the western outskirts gateway to Siruvani hills and Marudhamalai foothills.',
-    highlights: ['15.8 km NW', 'Western Ghats Edge', 'Marudhamalai Route'],
-    mapsQuery: 'Thondamuthur, Coimbatore, Tamil Nadu',
-  },
-  {
-    id: 'cbe-walayar',
-    name: 'Walayar (TN–Kerala State Border)',
-    shortLabel: 'Walayar Border',
-    category: 'transit',
-    lat: 10.848,
-    lng: 76.845,
-    minZoomForLabel: 1.0,
-    routeHighway: 'NH 544 Palakkad Gap',
-    description: 'Scenic Western Ghats mountain pass crossing from Tamil Nadu into Kerala along NH 544.',
-    highlights: ['17.5 km SW', 'Kerala Border Gate', 'Palakkad Gap'],
-    mapsQuery: 'Walayar Checkpost, Tamil Nadu Kerala Border',
-  },
-  {
-    id: 'cbe-sulur',
-    name: 'Sulur • Kangeyampalayam (Trichy Rd)',
-    shortLabel: 'Sulur',
-    category: 'town',
-    lat: 11.028,
-    lng: 77.125,
-    minZoomForLabel: 1.0,
-    routeHighway: 'NH 81 Trichy–Coimbatore Hwy',
-    description: 'Major eastern town known for Sulur Air Force Station, aero engineering colleges, and textile units.',
-    highlights: ['19.1 km ENE', 'Defence & Aero Zone', 'NH 81 Corridor'],
-    mapsQuery: 'Sulur, Coimbatore, Tamil Nadu',
-  },
-  {
-    id: 'cbe-neelambur',
-    name: 'Neelambur Bypass Junction',
-    shortLabel: 'Neelambur Jn',
-    category: 'transit',
-    lat: 11.069,
-    lng: 77.092,
-    minZoomForLabel: 1.45,
-    routeHighway: 'NH 544 × L&T Bypass North',
-    description: 'Northern end of the L&T Bypass meeting Avinashi Road (NH 544) toward Salem, Erode, and Tiruppur.',
-    highlights: ['19.4 km NE', 'Expressway Split', 'Logistics & Parks'],
-    mapsQuery: 'Neelambur, Coimbatore, Tamil Nadu',
-  },
-  {
-    id: 'cbe-isha',
+    id: 'cbe-nat-isha',
     name: 'Velliangiri Foothills & Isha Yoga',
     shortLabel: 'Isha / Velliangiri',
     category: 'nature',
@@ -313,25 +467,41 @@ const COIMBATORE_50KM_PLACES: CoimbatoreLandmark[] = [
     lng: 76.736,
     minZoomForLabel: 1.0,
     routeHighway: 'Siruvani–Poondi Foothill Rd',
-    description: 'Iconic Velliangiri mountain backdrop & Adiyogi campus 27 km west of Rathinam amidst reserved forest hills.',
-    highlights: ['26.9 km W', 'Velliangiri Peaks', 'Adiyogi Landmark'],
-    mapsQuery: 'Isha Yoga Center Adiyogi, Velliangiri Foothills, Coimbatore',
+    hoursOrInfo: '6:00 AM – 8:00 PM Daily',
+    description: 'Iconic Velliangiri peaks, Adiyogi statue, and Siruvani reserve foothills 26.9 km west.',
+    highlights: ['26.9 km W', 'Velliangiri Hills', 'Weekend Trips'],
+    mapsQuery: 'Isha Yoga Center Adiyogi, Coimbatore',
   },
   {
-    id: 'cbe-karumathampatti',
-    name: 'Karumathampatti Tech Belt',
+    id: 'cbe-twn-sulur',
+    name: 'Sulur • Aero & Textile Town',
+    shortLabel: 'Sulur',
+    category: 'town',
+    lat: 11.028,
+    lng: 77.125,
+    minZoomForLabel: 1.0,
+    routeHighway: 'NH 81 Trichy–Coimbatore Rd',
+    hoursOrInfo: 'Trichy Hwy Eastern Town',
+    description: 'Eastern educational & Air Force station town 19 km ENE along NH 81.',
+    highlights: ['19.1 km ENE', 'Aero Colleges', 'NH 81 Highway'],
+    mapsQuery: 'Sulur, Coimbatore, Tamil Nadu',
+  },
+  {
+    id: 'cbe-twn-karumathampatti',
+    name: 'Karumathampatti Industrial Belt',
     shortLabel: 'Karumathampatti',
     category: 'town',
     lat: 11.106,
     lng: 77.177,
     minZoomForLabel: 1.0,
     routeHighway: 'NH 544 Avinashi Highway',
-    description: 'Fast-growing industrial & engineering college zone northeast on Avinashi Road.',
-    highlights: ['28.8 km NE', 'NH 544 4-Lane', 'Manufacturing Hub'],
+    hoursOrInfo: 'Northeast College & Tech Strip',
+    description: 'Busy industrial, engineering, and highway town along NH 544 toward Avinashi.',
+    highlights: ['28.8 km NE', 'NH 544 4-Lane', 'Manufacturing Units'],
     mapsQuery: 'Karumathampatti, Tamil Nadu',
   },
   {
-    id: 'cbe-pollachi',
+    id: 'cbe-twn-pollachi',
     name: 'Pollachi (Coconut City • NH 83)',
     shortLabel: 'Pollachi',
     category: 'town',
@@ -339,38 +509,41 @@ const COIMBATORE_50KM_PLACES: CoimbatoreLandmark[] = [
     lng: 77.008,
     minZoomForLabel: 1.0,
     routeHighway: 'NH 83 Straight South from Rathinam',
-    description: 'Major southern satellite town famous for coconut farms, Topslip wildlife sanctuary, and engineering commuters.',
-    highlights: ['30.8 km S', 'Direct NH 83 Route', 'Valparai Gateway'],
+    hoursOrInfo: 'Major South Satellite City & Colleges',
+    description: 'Agricultural & engineering commuter hub 30.8 km straight south of Rathinam on Pollachi Main Road.',
+    highlights: ['30.8 km S', 'Direct NH 83 Bus', 'Valparai & Topslip Hub'],
     mapsQuery: 'Pollachi, Tamil Nadu',
   },
   {
-    id: 'cbe-palladam',
+    id: 'cbe-twn-palladam',
     name: 'Palladam (NH 81 East)',
     shortLabel: 'Palladam',
     category: 'town',
     lat: 10.992,
     lng: 77.285,
     minZoomForLabel: 1.0,
-    routeHighway: 'NH 81 • Coimbatore–Tiruppur Link',
-    description: 'Important agro-textile commercial town 34 km due east along Trichy Highway.',
-    highlights: ['34.1 km E', 'NH 81 Junction', 'Tiruppur Feeder'],
+    routeHighway: 'NH 81 Coimbatore–Tiruppur Link',
+    hoursOrInfo: 'Commercial Junction',
+    description: 'Agro-textile junction 34 km due east bridging Coimbatore, Tiruppur, and Udumalpet.',
+    highlights: ['34.1 km E', 'NH 81 Route', 'Tiruppur Feeder'],
     mapsQuery: 'Palladam, Tamil Nadu',
   },
   {
-    id: 'cbe-karamadai',
-    name: 'Karamadai (Ooty Highway)',
+    id: 'cbe-twn-karamadai',
+    name: 'Karamadai (Mettupalayam Hwy)',
     shortLabel: 'Karamadai',
     category: 'town',
     lat: 11.244,
     lng: 76.96,
     minZoomForLabel: 1.0,
     routeHighway: 'NH 181 Mettupalayam Rd',
-    description: 'Town along the northern highway leading up toward Mettupalayam and the Nilgiris hills.',
-    highlights: ['34.4 km N', 'NH 181 North', 'Ranganathaswamy Temple'],
+    hoursOrInfo: 'Northern Highway Town',
+    description: 'Heritage temple town along the NH 181 corridor heading north toward Nilgiris.',
+    highlights: ['34.4 km N', 'NH 181 Hwy', 'Suburban Rail'],
     mapsQuery: 'Karamadai, Coimbatore, Tamil Nadu',
   },
   {
-    id: 'cbe-annur',
+    id: 'cbe-twn-annur',
     name: 'Annur (Sathy Road Corridor)',
     shortLabel: 'Annur',
     category: 'town',
@@ -378,12 +551,13 @@ const COIMBATORE_50KM_PLACES: CoimbatoreLandmark[] = [
     lng: 77.106,
     minZoomForLabel: 1.0,
     routeHighway: 'NH 948 Sathyamangalam Hwy',
-    description: 'Northern industrial & textile junction linking Coimbatore North with Sathyamangalam and Mettupalayam.',
-    highlights: ['35.9 km NNE', 'NH 948 Corridor', 'Industrial Hub'],
+    hoursOrInfo: 'Northern Industrial Town',
+    description: 'Fast-growing textile and industrial hub 35.9 km NNE along Sathy Road.',
+    highlights: ['35.9 km NNE', 'NH 948 Corridor', 'Sathy Route'],
     mapsQuery: 'Annur, Tamil Nadu',
   },
   {
-    id: 'cbe-palakkad',
+    id: 'cbe-twn-palakkad',
     name: 'Palakkad Town (Kerala • Fort)',
     shortLabel: 'Palakkad (KL)',
     category: 'town',
@@ -391,38 +565,41 @@ const COIMBATORE_50KM_PLACES: CoimbatoreLandmark[] = [
     lng: 76.654,
     minZoomForLabel: 1.0,
     routeHighway: 'NH 544 via Walayar',
-    description: 'Major Kerala border city across the Palakkad Gap ~39 km southwest of Rathinam College.',
-    highlights: ['39.0 km WSW', 'Palakkad Junction', 'Interstate Commuters'],
+    hoursOrInfo: 'Kerala Interstate City',
+    description: 'Kerala border hub (~39 km WSW) housing IIT Palakkad transit routes, historic Fort, and rail links.',
+    highlights: ['39.0 km WSW', 'Palakkad Jn', 'IIT Palakkad Link'],
     mapsQuery: 'Palakkad, Kerala',
   },
   {
-    id: 'cbe-mettupalayam',
-    name: 'Mettupalayam • Nilgiri Mountain Rail',
+    id: 'cbe-twn-mettupalayam',
+    name: 'Mettupalayam • Ooty Hill Gateway',
     shortLabel: 'Mettupalayam',
     category: 'town',
     lat: 11.299,
     lng: 76.938,
     minZoomForLabel: 1.0,
-    routeHighway: 'NH 181 Ooty Gateway',
-    description: 'Foothill gateway to Ooty & Coonoor by the Bhavani River ~40.7 km north of Rathinam.',
-    highlights: ['40.7 km N', 'Nilgiri Railhead', 'Bhavani River'],
+    routeHighway: 'NH 181 Nilgiris Foothills',
+    hoursOrInfo: 'Ooty Heritage Toy Train Hub',
+    description: 'Foothill gateway to Coonoor & Ooty beside the Bhavani River ~40.7 km north of Rathinam.',
+    highlights: ['40.7 km N', 'Nilgiri Mountain Rail', 'Bhavani River'],
     mapsQuery: 'Mettupalayam, Tamil Nadu',
   },
   {
-    id: 'cbe-avinashi',
+    id: 'cbe-twn-avinashi',
     name: 'Avinashi (NH 544 East)',
     shortLabel: 'Avinashi',
     category: 'town',
     lat: 11.192,
     lng: 77.268,
     minZoomForLabel: 1.0,
-    routeHighway: 'NH 544 Salem–Coimbatore Hwy',
-    description: 'Heritage & textile feeder town near the 43 km northeast arc connecting Coimbatore and Tiruppur.',
-    highlights: ['42.5 km NE', 'NH 544 Express', 'Avinashiappar Temple'],
+    routeHighway: 'NH 544 Salem Express Hwy',
+    hoursOrInfo: 'East Heritage & Textile Hub',
+    description: 'Highway hub connecting Coimbatore, Tiruppur, and Erode at 42.5 km northeast.',
+    highlights: ['42.5 km NE', 'NH 544 Express', 'Avinashiappan Temple'],
     mapsQuery: 'Avinashi, Tamil Nadu',
   },
   {
-    id: 'cbe-tiruppur',
+    id: 'cbe-twn-tiruppur',
     name: 'Tiruppur (Knitwear Capital)',
     shortLabel: 'Tiruppur',
     category: 'town',
@@ -430,26 +607,28 @@ const COIMBATORE_50KM_PLACES: CoimbatoreLandmark[] = [
     lng: 77.341,
     minZoomForLabel: 1.0,
     routeHighway: 'NH 544 via Avinashi / Palladam',
-    description: 'India’s knitwear export powerhouse situated ~44 km east-northeast inside the 50 km radius of Rathinam.',
-    highlights: ['44.0 km ENE', 'Textile Export Hub', 'Noyyal Basin'],
+    hoursOrInfo: 'Major Apparel & Tech Hub',
+    description: 'India’s knitwear export city situated 44 km ENE inside the 50 km Rathinam radius.',
+    highlights: ['44.0 km ENE', 'Rail & Apparel Hub', 'Noyyal Basin'],
     mapsQuery: 'Tiruppur, Tamil Nadu',
   },
   {
-    id: 'cbe-aliyar',
-    name: 'Aliyar Reservoir & Monkey Falls Edge',
+    id: 'cbe-nat-aliyar',
+    name: 'Aliyar Reservoir & Anaimalai Hills',
     shortLabel: 'Aliyar Dam',
     category: 'nature',
     lat: 10.489,
     lng: 76.972,
     minZoomForLabel: 1.0,
     routeHighway: 'Pollachi–Valparai Road',
-    description: 'Scenic Anaimalai foothills reservoir right at the 49.4 km southern boundary from Rathinam College.',
-    highlights: ['49.4 km S', 'Anaimalai Hills', 'Weekend Trek Spot'],
+    hoursOrInfo: '8:00 AM – 6:00 PM Daily',
+    description: 'Scenic Anaimalai foothill dam & Monkey Falls route right at the 49.4 km southern boundary.',
+    highlights: ['49.4 km S', 'Anaimalai Reserve', 'College Weekend Trip'],
     mapsQuery: 'Aliyar Dam Reservoir Park, Tamil Nadu',
   },
 ];
 
-// Coimbatore 50 km student positions spread across real zones around Rathinam College
+// Coimbra student positions mapped cleanly across Coimbatore 50 km zones
 const COIMBATORE_STUDENT_SPOTS: Record<
   string,
   {
@@ -468,10 +647,10 @@ const COIMBATORE_STUDENT_SPOTS: Record<
     mapsQuery: 'Rathinam Techzone Campus, Eachanari, Coimbatore',
   },
   'usr-ananya': {
-    lat: 10.955,
-    lng: 77.002,
-    areaLabel: 'L&T Bypass East',
-    zoneLabel: 'Eachanari Bypass Study Café',
+    lat: 10.9465,
+    lng: 76.9825,
+    areaLabel: 'Eachanari Library Wing',
+    zoneLabel: 'Rathinam Digital Library & Bazaar',
     mapsQuery: 'Eachanari, Pollachi Main Road, Coimbatore',
   },
   'usr-ishaan': {
@@ -482,31 +661,31 @@ const COIMBATORE_STUDENT_SPOTS: Record<
     mapsQuery: 'Sundarapuram, Coimbatore, Tamil Nadu',
   },
   'usr-sneha': {
-    lat: 10.902,
-    lng: 76.989,
+    lat: 10.892,
+    lng: 76.993,
     areaLabel: 'Malumichampatti',
-    zoneLabel: 'Tech Corridor Lab Hub',
+    zoneLabel: 'Karpagam–Eachanari Tech Corridor',
     mapsQuery: 'Malumichampatti, Coimbatore, Tamil Nadu',
   },
   'usr-maya': {
-    lat: 11.032,
-    lng: 77.042,
-    areaLabel: 'Peelamedu • TIDEL',
-    zoneLabel: 'Design & Startup Studio • Avinashi Rd',
-    mapsQuery: 'Peelamedu, Avinashi Road, Coimbatore',
+    lat: 11.0249,
+    lng: 77.0196,
+    areaLabel: 'Peelamedu • TIDEL / Fun Mall',
+    zoneLabel: 'Avinashi Rd Startup Studio',
+    mapsQuery: 'Fun Republic Mall Peelamedu, Coimbatore',
   },
   'usr-rohan': {
-    lat: 11.084,
-    lng: 77.005,
+    lat: 11.079,
+    lng: 77.001,
     areaLabel: 'Saravanampatti',
-    zoneLabel: 'CHIL SEZ Robotics Hub',
+    zoneLabel: 'CHIL SEZ Robotics & IT Hub',
     mapsQuery: 'Saravanampatti IT Park, Coimbatore',
   },
   'usr-kabir': {
     lat: 10.659,
     lng: 77.009,
     areaLabel: 'Pollachi • NH 83',
-    zoneLabel: 'Pollachi Campus IoT Squad (30.8 km)',
+    zoneLabel: 'Pollachi IoT & Sensor Squad (30.8 km)',
     mapsQuery: 'Pollachi, Tamil Nadu',
   },
   'usr-dr-meera': {
@@ -541,13 +720,12 @@ interface MapPreset {
 const COIMBATORE_PRESETS: MapPreset[] = [
   { id: 'full-50km', label: '🎯 Full 50 km Ring', lat: 10.9346, lng: 76.9786, zoom: 1.0 },
   { id: 'rathinam-5km', label: '🏫 Rathinam (5 km)', lat: 10.938, lng: 76.978, zoom: 2.75 },
-  { id: 'cbd-peelamedu', label: '🏙️ City & Peelamedu', lat: 11.022, lng: 76.995, zoom: 2.0 },
+  { id: 'cbd-peelamedu', label: '🏙️ CBD, Libraries & Shops', lat: 11.01, lng: 76.978, zoom: 2.25 },
   { id: 'pollachi-south', label: '🌴 Pollachi (S)', lat: 10.74, lng: 76.995, zoom: 1.75 },
   { id: 'north-hills', label: '⛰️ MTP & Isha (NW)', lat: 11.13, lng: 76.87, zoom: 1.6 },
   { id: 'east-tiruppur', label: '🏭 Tiruppur & Sulur (E)', lat: 11.1, lng: 77.21, zoom: 1.7 },
 ];
 
-// Labels placed along clean SE diagonal (45°) so they don't collide with North highway hubs
 const RADIUS_RINGS = [
   { km: 5, label: '5 km', color: 'rgba(34, 211, 238, 0.48)', dash: '4 4' },
   { km: 10, label: '10 km', color: 'rgba(168, 85, 247, 0.42)', dash: '5 5' },
@@ -563,6 +741,8 @@ function buildPolyline(coords: [number, number][]) {
     })
     .join(' ');
 }
+
+type CategoryFilter = 'all' | 'library' | 'education' | 'shop' | 'medical_transit' | '5km' | 'friends';
 
 export const WorldSnapMapView: React.FC = () => {
   const {
@@ -583,7 +763,7 @@ export const WorldSnapMapView: React.FC = () => {
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [activePresetId, setActivePresetId] = useState<string>('full-50km');
   const [searchQuery, setSearchQuery] = useState('');
-  const [radiusFilter, setRadiusFilter] = useState<'all' | '5km' | '15km' | '50km_outer' | 'friends'>('all');
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
   const [drawerTab, setDrawerTab] = useState<'places' | 'students'>('places');
   const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
@@ -614,7 +794,6 @@ export const WorldSnapMapView: React.FC = () => {
     if (presetId) setActivePresetId(presetId);
   };
 
-  // Enrich Coimbatore 50 km places with exact coordinates & km distances
   const projectedPlaces = useMemo(() => {
     return COIMBATORE_50KM_PLACES.map((place) => {
       const proj = projectLatLng(place.lat, place.lng);
@@ -624,13 +803,24 @@ export const WorldSnapMapView: React.FC = () => {
         bearing: getCompassBearing(proj.dxKm, proj.dyKm),
       };
     }).filter((place) => {
-      if (radiusFilter === '5km' && place.distanceKm > 6) return false;
-      if (radiusFilter === '15km' && place.distanceKm > 20) return false;
-      if (radiusFilter === '50km_outer' && (place.distanceKm < 20 || place.distanceKm > 52)) return false;
+      if (categoryFilter === '5km' && place.distanceKm > 6) return false;
+      if (categoryFilter === 'library' && place.category !== 'library' && place.category !== 'anchor') return false;
+      if (categoryFilter === 'education' && place.category !== 'education' && place.category !== 'anchor') return false;
+      if (categoryFilter === 'shop' && place.category !== 'shop' && place.category !== 'anchor') return false;
+      if (
+        categoryFilter === 'medical_transit' &&
+        place.category !== 'medical' &&
+        place.category !== 'transit' &&
+        place.category !== 'anchor'
+      ) {
+        return false;
+      }
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         const hit =
           place.name.toLowerCase().includes(q) ||
+          place.shortLabel.toLowerCase().includes(q) ||
+          place.category.toLowerCase().includes(q) ||
           place.routeHighway.toLowerCase().includes(q) ||
           place.description.toLowerCase().includes(q) ||
           place.highlights.some((h) => h.toLowerCase().includes(q));
@@ -638,9 +828,8 @@ export const WorldSnapMapView: React.FC = () => {
       }
       return true;
     });
-  }, [radiusFilter, searchQuery]);
+  }, [categoryFilter, searchQuery]);
 
-  // Map opted-in CampusVerse students onto Coimbatore 50 km surroundings around Rathinam College
   const visibleStudents = useMemo(() => {
     return nearbyPresences
       .map((presence, idx) => {
@@ -661,12 +850,10 @@ export const WorldSnapMapView: React.FC = () => {
       })
       .filter((item): item is NonNullable<typeof item> => Boolean(item))
       .filter((item) => {
-        if (radiusFilter === 'friends' && !friendIds.includes(item.user.id) && item.user.id !== currentUser.id) {
+        if (categoryFilter === 'friends' && !friendIds.includes(item.user.id) && item.user.id !== currentUser.id) {
           return false;
         }
-        if (radiusFilter === '5km' && item.distanceKm > 6) return false;
-        if (radiusFilter === '15km' && item.distanceKm > 20) return false;
-        if (radiusFilter === '50km_outer' && item.distanceKm < 20) return false;
+        if (categoryFilter === '5km' && item.distanceKm > 6) return false;
         if (searchQuery.trim()) {
           const q = searchQuery.toLowerCase();
           const hit =
@@ -679,57 +866,72 @@ export const WorldSnapMapView: React.FC = () => {
         }
         return true;
       });
-  }, [nearbyPresences, users, colleges, radiusFilter, searchQuery, friendIds, currentUser.id]);
+  }, [nearbyPresences, users, colleges, categoryFilter, searchQuery, friendIds, currentUser.id]);
 
-  // SVG vector highways within Coimbatore 50 km
+  // Major Highways & Arterial Coimbatore City Roads
   const highwayPaths = useMemo(
     () => [
       {
         id: 'nh83-pollachi',
-        label: 'NH 83 • Pollachi Rd',
+        label: 'NH 83 • Pollachi Main Rd',
         badgeLat: 10.745,
         badgeLng: 77.015,
         color: '#f59e0b',
-        width: 3.0,
+        width: 3.1,
         points: buildPolyline([
-          [11.0168, 76.9558], // Gandhipuram
-          [10.996, 76.961], // Ukkadam
-          [10.971, 76.97], // Sundarapuram
-          [10.9485, 76.9815], // Eachanari Jn
-          [10.9346, 76.9786], // Rathinam College
-          [10.902, 76.989], // Malumichampatti
-          [10.822, 77.018], // Kinathukadavu
-          [10.658, 77.008], // Pollachi
-          [10.489, 76.972], // Aliyar
+          [11.0168, 76.9558],
+          [10.996, 76.961],
+          [10.971, 76.97],
+          [10.9485, 76.9815],
+          [10.9346, 76.9786],
+          [10.902, 76.989],
+          [10.822, 77.018],
+          [10.658, 77.008],
+          [10.489, 76.972],
         ]),
       },
       {
         id: 'nh544-bypass',
-        label: 'NH 544 • Bypass',
+        label: 'NH 544 • L&T Bypass',
         badgeLat: 10.875,
         badgeLng: 76.895,
         color: '#22d3ee',
-        width: 3.2,
+        width: 3.3,
         points: buildPolyline([
-          [10.786, 76.654], // Palakkad
-          [10.848, 76.845], // Walayar Border
-          [10.904, 76.942], // Madukkarai
-          [10.9485, 76.9815], // Eachanari Bypass
-          [10.995, 77.065], // Chintamanipudur
-          [11.069, 77.092], // Neelambur
-          [11.106, 77.177], // Karumathampatti
-          [11.192, 77.268], // Avinashi
+          [10.786, 76.654],
+          [10.848, 76.845],
+          [10.904, 76.942],
+          [10.9485, 76.9815],
+          [10.995, 77.065],
+          [11.069, 77.092],
+          [11.106, 77.177],
+          [11.192, 77.268],
+        ]),
+      },
+      {
+        id: 'avinashi-flyover',
+        label: 'Avinashi Rd / Flyover',
+        badgeLat: 11.028,
+        badgeLng: 77.06,
+        color: '#06b6d4',
+        width: 2.6,
+        points: buildPolyline([
+          [10.997, 76.9665],
+          [11.019, 76.988],
+          [11.0249, 77.0196],
+          [11.0412, 77.0405],
+          [11.069, 77.092],
         ]),
       },
       {
         id: 'nh181-mtp',
-        label: 'NH 181 • Ooty Rd',
+        label: 'NH 181 • Mettupalayam Rd',
         badgeLat: 11.155,
         badgeLng: 76.925,
         color: '#a855f7',
-        width: 2.4,
+        width: 2.5,
         points: buildPolyline([
-          [11.0168, 76.9558],
+          [11.0086, 76.9598],
           [11.075, 76.948],
           [11.16, 76.95],
           [11.244, 76.96],
@@ -742,9 +944,9 @@ export const WorldSnapMapView: React.FC = () => {
         badgeLat: 11.005,
         badgeLng: 77.215,
         color: '#ec4899',
-        width: 2.4,
+        width: 2.5,
         points: buildPolyline([
-          [11.002, 76.97],
+          [10.9964, 76.9708],
           [10.999, 77.029],
           [11.028, 77.125],
           [11.01, 77.2],
@@ -757,12 +959,40 @@ export const WorldSnapMapView: React.FC = () => {
         badgeLat: 11.165,
         badgeLng: 77.065,
         color: '#34d399',
-        width: 2.3,
+        width: 2.4,
         points: buildPolyline([
-          [11.0168, 76.9558],
+          [11.0185, 76.9665],
+          [11.0544, 76.9942],
           [11.079, 77.001],
           [11.16, 77.055],
           [11.233, 77.106],
+        ]),
+      },
+      {
+        id: 'marudhamalai-bu',
+        label: 'Marudhamalai Rd',
+        badgeLat: 11.032,
+        badgeLng: 76.91,
+        color: '#818cf8',
+        width: 2.0,
+        points: buildPolyline([
+          [11.0086, 76.9598],
+          [11.012, 76.935],
+          [11.0385, 76.8792],
+        ]),
+      },
+      {
+        id: 'kovaipudur-perur',
+        label: 'Perur • Kovaipudur Rd',
+        badgeLat: 10.955,
+        badgeLng: 76.92,
+        color: '#fb923c',
+        width: 2.0,
+        points: buildPolyline([
+          [10.9965, 76.9602],
+          [10.976, 76.914],
+          [10.936, 76.912],
+          [10.904, 76.942],
         ]),
       },
       {
@@ -780,7 +1010,7 @@ export const WorldSnapMapView: React.FC = () => {
       },
       {
         id: 'siruvani-isha',
-        label: 'Siruvani Rd',
+        label: 'Siruvani / Isha Rd',
         badgeLat: 10.985,
         badgeLng: 76.788,
         color: '#4ade80',
@@ -847,6 +1077,29 @@ export const WorldSnapMapView: React.FC = () => {
     ? googleMapsPlaceUrl(selectedPlace.mapsQuery)
     : googleMapsPlaceUrl('Rathinam College Eachanari Coimbatore 50 km radius');
 
+  const getPlaceBadgeIcon = (category: PlaceCategory) => {
+    switch (category) {
+      case 'anchor':
+        return <Globe className="h-3.5 w-3.5 text-white" />;
+      case 'library':
+        return <BookOpen className="h-3 w-3 text-sky-300" />;
+      case 'education':
+        return <GraduationCap className="h-3 w-3 text-fuchsia-300" />;
+      case 'shop':
+        return <ShoppingBag className="h-3 w-3 text-amber-300" />;
+      case 'medical':
+        return <Hospital className="h-3 w-3 text-rose-300" />;
+      case 'transit':
+        return <Plane className="h-3 w-3 text-cyan-300" />;
+      case 'nature':
+        return <TreePine className="h-3 w-3 text-emerald-300" />;
+      default:
+        return <MapPin className="h-3 w-3 text-amber-300" />;
+    }
+  };
+
+  const isFilteredCategory = categoryFilter !== 'all' || searchQuery.trim().length > 0;
+
   return (
     <div className="mx-auto flex h-[calc(100vh-7.5rem)] max-w-7xl flex-col gap-3">
       {/* Top Coimbatore Map HUD */}
@@ -866,7 +1119,7 @@ export const WorldSnapMapView: React.FC = () => {
                 </span>
               </div>
               <p className="text-[11px] text-slate-400">
-                {COIMBATORE_50KM_PLACES.length} mapped towns, highways, lakes & campuses • {visibleStudents.length} live students within 50 km
+                {COIMBATORE_50KM_PLACES.length} mapped roads, libraries, education centers, shops, hospitals & towns • {visibleStudents.length} live students
               </p>
             </div>
           </div>
@@ -877,8 +1130,8 @@ export const WorldSnapMapView: React.FC = () => {
               <input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search town, NH road, college, student..."
-                className="w-52 rounded-full border border-white/10 bg-slate-900/85 py-1.5 pl-8 pr-3 text-xs text-white placeholder:text-slate-500 focus:border-fuchsia-500 focus:outline-none"
+                placeholder="Search library, shop, NH road, college..."
+                className="w-56 rounded-full border border-white/10 bg-slate-900/85 py-1.5 pl-8 pr-3 text-xs text-white placeholder:text-slate-500 focus:border-fuchsia-500 focus:outline-none"
               />
             </div>
 
@@ -906,7 +1159,7 @@ export const WorldSnapMapView: React.FC = () => {
           </div>
         </div>
 
-        {/* Clean Toolbar: Radius Filters + Map Layers + Directory Toggle */}
+        {/* Clean Toolbar: Category Filters (Libraries, Education, Shops, Roads, Transit/Medical) + Map Layers */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <button
@@ -918,16 +1171,18 @@ export const WorldSnapMapView: React.FC = () => {
             </button>
             {[
               { id: 'all', label: 'All 50 km' },
+              { id: 'library', label: 'Libraries' },
+              { id: 'education', label: 'Education Hubs' },
+              { id: 'shop', label: 'Shops & Malls' },
+              { id: 'medical_transit', label: 'Medical & Transit' },
               { id: '5km', label: '≤ 5 km' },
-              { id: '15km', label: '≤ 20 km' },
-              { id: '50km_outer', label: '20–50 km' },
               { id: 'friends', label: 'Friends' },
             ].map((f) => (
               <button
                 key={f.id}
-                onClick={() => setRadiusFilter(f.id as typeof radiusFilter)}
+                onClick={() => setCategoryFilter(f.id as CategoryFilter)}
                 className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
-                  radiusFilter === f.id
+                  categoryFilter === f.id
                     ? 'ig-btn-gradient text-white'
                     : 'border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
                 }`}
@@ -946,7 +1201,7 @@ export const WorldSnapMapView: React.FC = () => {
                   : 'border-white/10 bg-white/5 text-slate-400'
               }`}
             >
-              <Route className="h-3 w-3" /> Highways
+              <Route className="h-3 w-3" /> Roads & NH
             </button>
             <button
               onClick={() => setShowRings((v) => !v)}
@@ -966,7 +1221,7 @@ export const WorldSnapMapView: React.FC = () => {
                   : 'border-white/10 bg-white/5 text-slate-400'
               }`}
             >
-              <Building2 className="h-3 w-3" /> Towns & Campuses
+              <Building2 className="h-3 w-3" /> Places
             </button>
             <button
               onClick={() => setShowStudents((v) => !v)}
@@ -982,7 +1237,7 @@ export const WorldSnapMapView: React.FC = () => {
         </div>
       </div>
 
-      {/* Main Split Workspace: Side Directory (Uncovered Map) + Interactive 50 km Map Stage */}
+      {/* Main Split Workspace */}
       <div className="flex min-h-0 flex-1 gap-3.5">
         {/* Docked Side Directory Drawer */}
         {showListDrawer && (
@@ -1024,7 +1279,7 @@ export const WorldSnapMapView: React.FC = () => {
                         onClick={() => {
                           setSelectedPlaceId(place.id);
                           setSelectedUserId(null);
-                          flyToLatLng(place.lat, place.lng, place.category === 'anchor' ? 2.6 : 2.05);
+                          flyToLatLng(place.lat, place.lng, place.category === 'anchor' ? 2.6 : 2.15);
                         }}
                         className={`flex w-full items-start justify-between gap-2 rounded-2xl p-2.5 text-left transition ${
                           active ? 'bg-cyan-500/20 ring-1 ring-cyan-400/50' : 'hover:bg-white/[0.06]'
@@ -1033,9 +1288,7 @@ export const WorldSnapMapView: React.FC = () => {
                         <div className="min-w-0">
                           <p className="truncate text-xs font-bold text-white">{place.name}</p>
                           <p className="truncate text-[10px] text-amber-300">{place.routeHighway}</p>
-                          <p className="mt-0.5 truncate text-[10px] text-slate-400">
-                            {place.highlights.slice(0, 2).join(' • ')}
-                          </p>
+                          <p className="mt-0.5 truncate text-[10px] text-slate-400">{place.hoursOrInfo}</p>
                         </div>
                         <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-cyan-200">
                           {place.distanceKm < 0.2 ? '0 km' : `${place.distanceKm.toFixed(1)} km ${place.bearing}`}
@@ -1082,7 +1335,7 @@ export const WorldSnapMapView: React.FC = () => {
 
         {/* Interactive Coimbatore 50 km Radar & Map Stage */}
         <div className="relative flex min-w-0 flex-1 items-center justify-center overflow-hidden rounded-3xl border border-white/15 bg-[#050814] shadow-2xl">
-          {/* Quick Sector Fly-To Presets (clean wrapping bar, zero clipping) */}
+          {/* Quick Sector Fly-To Presets */}
           <div className="absolute left-3 right-16 top-3 z-30 flex flex-wrap items-center gap-1.5">
             {COIMBATORE_PRESETS.map((preset) => (
               <button
@@ -1170,7 +1423,6 @@ export const WorldSnapMapView: React.FC = () => {
             }}
             className="flex h-full w-full cursor-grab items-center justify-center overflow-hidden active:cursor-grabbing"
           >
-            {/* Fixed 1200:840 aspect stage keeps circles true 1:1 and aligns SVG + HTML pins identically */}
             <div
               style={{
                 aspectRatio: `${SVG_WIDTH} / ${SVG_HEIGHT}`,
@@ -1197,7 +1449,7 @@ export const WorldSnapMapView: React.FC = () => {
 
                 <rect width={SVG_WIDTH} height={SVG_HEIGHT} fill="url(#cbeBg)" />
 
-                {/* Subtle 10 km Grid */}
+                {/* 10 km Grid */}
                 {Array.from({ length: 17 }).map((_, i) => {
                   const pos = CENTER_X + (i - 8) * 10 * UNITS_PER_KM;
                   return (
@@ -1227,7 +1479,7 @@ export const WorldSnapMapView: React.FC = () => {
                   );
                 })}
 
-                {/* Western Ghats / Velliangiri / Nilgiri / Anaimalai Foothills Shading */}
+                {/* Western Ghats / Velliangiri / Nilgiri / Anaimalai Foothills */}
                 <path
                   d="M0,0 L460,0 C435,90 420,165 370,250 C340,315 350,390 320,455 C295,515 265,575 310,670 C365,755 445,800 540,840 L0,840 Z"
                   fill="rgba(16, 185, 129, 0.08)"
@@ -1235,7 +1487,6 @@ export const WorldSnapMapView: React.FC = () => {
                 <path d="M360,840 C470,775 680,770 840,840 Z" fill="rgba(16, 185, 129, 0.1)" />
                 <ellipse cx="600" cy="378" rx="95" ry="72" fill="rgba(139, 92, 246, 0.12)" />
 
-                {/* Terrain Labels */}
                 <text x="165" y="135" fill="rgba(110, 231, 183, 0.48)" fontSize="10" fontWeight="700" letterSpacing="2">
                   NILGIRI FOOTHILLS
                 </text>
@@ -1249,7 +1500,7 @@ export const WorldSnapMapView: React.FC = () => {
                   ANAIMALAI HILLS • VALPARAI ROUTE
                 </text>
 
-                {/* Tamil Nadu – Kerala State Border */}
+                {/* TN–Kerala State Border */}
                 <polyline
                   points={riverAndBorderPaths.keralaBorder}
                   fill="none"
@@ -1306,11 +1557,10 @@ export const WorldSnapMapView: React.FC = () => {
                   );
                 })}
 
-                {/* 5 km / 10 km / 25 km / 50 km Concentric Radar Rings around Rathinam College */}
+                {/* Concentric 5 / 10 / 25 / 50 km Rings */}
                 {showRings &&
                   RADIUS_RINGS.map((ring) => {
                     const r = ring.km * UNITS_PER_KM;
-                    // Place labels neatly along the 135° SE radial axis so they stay completely clear of highway towns
                     const labelX = CENTER_X + r * 0.707;
                     const labelY = CENTER_Y + r * 0.707;
                     return (
@@ -1348,7 +1598,7 @@ export const WorldSnapMapView: React.FC = () => {
                     );
                   })}
 
-                {/* Highways & Main Roads */}
+                {/* Roads & Highways */}
                 {showHighways &&
                   highwayPaths.map((road) => {
                     const badgeProj = projectLatLng(road.badgeLat, road.badgeLng);
@@ -1372,15 +1622,15 @@ export const WorldSnapMapView: React.FC = () => {
                           strokeLinecap="round"
                           strokeLinejoin="round"
                         />
-                        {zoom < 2.2 && (
+                        {zoom < 2.4 && (
                           <text
                             x={badgeProj.svgX}
                             y={badgeProj.svgY}
                             textAnchor="middle"
                             fill={road.color}
-                            fontSize="8.5"
+                            fontSize="8.2"
                             fontWeight="800"
-                            opacity="0.92"
+                            opacity="0.9"
                           >
                             {road.label}
                           </text>
@@ -1389,7 +1639,7 @@ export const WorldSnapMapView: React.FC = () => {
                     );
                   })}
 
-                {/* Rathinam College Center Pulse Halo */}
+                {/* Rathinam Center Glow */}
                 <circle cx={CENTER_X} cy={CENTER_Y} r="44" fill="url(#rathinamGlow)" />
                 <circle
                   cx={CENTER_X}
@@ -1402,12 +1652,13 @@ export const WorldSnapMapView: React.FC = () => {
                 />
               </svg>
 
-              {/* Interactive Landmark / Town / Campus Pins (zoom-tiered to keep 1.0x crisp!) */}
+              {/* Interactive Landmark Pins (Libraries, Education, Shops, Medical, Transit, Towns) */}
               {showPlaces &&
                 projectedPlaces.map((place) => {
                   const isAnchor = place.category === 'anchor';
                   const isSelected = selectedPlaceId === place.id;
-                  const showFullLabel = isAnchor || isSelected || zoom >= place.minZoomForLabel || searchQuery.trim().length > 0;
+                  const showFullLabel =
+                    isAnchor || isSelected || isFilteredCategory || zoom >= place.minZoomForLabel;
 
                   if (!showFullLabel) {
                     return (
@@ -1430,17 +1681,6 @@ export const WorldSnapMapView: React.FC = () => {
                     );
                   }
 
-                  const badgeIcon =
-                    place.category === 'transit' ? (
-                      <Plane className="h-3 w-3 text-cyan-300" />
-                    ) : place.category === 'nature' ? (
-                      <TreePine className="h-3 w-3 text-emerald-300" />
-                    ) : place.category === 'campus' ? (
-                      <Building2 className="h-3 w-3 text-fuchsia-300" />
-                    ) : (
-                      <MapPin className="h-3 w-3 text-amber-300" />
-                    );
-
                   return (
                     <button
                       key={place.id}
@@ -1462,7 +1702,7 @@ export const WorldSnapMapView: React.FC = () => {
                           : 'z-10 border border-white/15 bg-slate-950/85 text-[10px] font-semibold text-slate-200 hover:z-20 hover:border-fuchsia-400/60 hover:text-white'
                       }`}
                     >
-                      {isAnchor ? <Globe className="h-3.5 w-3.5 text-white" /> : badgeIcon}
+                      {getPlaceBadgeIcon(place.category)}
                       <span>{place.shortLabel}</span>
                       {!isAnchor && (
                         <span className="text-[9px] font-bold text-cyan-300">{place.distanceKm.toFixed(0)}km</span>
@@ -1523,7 +1763,7 @@ export const WorldSnapMapView: React.FC = () => {
             </div>
           </div>
 
-          {/* Floating Detail Card: Selected Landmark / Town */}
+          {/* Floating Detail Card: Selected Place */}
           {selectedPlace && selectedPlaceProj && !selectedStudent && (
             <motion.div
               key={selectedPlace.id}
@@ -1536,13 +1776,14 @@ export const WorldSnapMapView: React.FC = () => {
                   <span className="rounded-full bg-cyan-500/20 px-2 py-0.5 text-[10px] font-bold uppercase text-cyan-300">
                     {selectedPlace.category === 'anchor'
                       ? '0 km Campus Center'
-                      : `${selectedPlaceProj.distanceKm.toFixed(1)} km ${getCompassBearing(
+                      : `${selectedPlace.category} • ${selectedPlaceProj.distanceKm.toFixed(1)} km ${getCompassBearing(
                           selectedPlaceProj.dxKm,
                           selectedPlaceProj.dyKm
-                        )} from Rathinam`}
+                        )}`}
                   </span>
                   <h4 className="mt-1.5 font-display text-sm font-bold text-white">{selectedPlace.name}</h4>
                   <p className="text-[11px] font-medium text-amber-300">{selectedPlace.routeHighway}</p>
+                  <p className="text-[10px] text-emerald-300">{selectedPlace.hoursOrInfo}</p>
                 </div>
                 <button
                   onClick={() => setSelectedPlaceId(null)}
@@ -1707,10 +1948,10 @@ export const WorldSnapMapView: React.FC = () => {
             </motion.div>
           )}
 
-          {/* Clean Non-Overlapping Legend Pill on Bottom Left */}
+          {/* Legend Pill */}
           <div className="pointer-events-none absolute bottom-3 left-3 z-20 hidden items-center gap-2.5 rounded-full border border-white/10 bg-black/75 px-3.5 py-1.5 text-[10px] text-slate-300 backdrop-blur-md md:flex">
             <Users className="h-3 w-3 text-fuchsia-400" />
-            <span>Rathinam Clg • 5 / 10 / 25 / 50 km Rings • Scroll / Drag</span>
+            <span>Rathinam Clg • Roads, Libraries, Education & Shops • 50 km Radius</span>
           </div>
         </div>
       </div>

@@ -2,23 +2,39 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   BadgeCheck,
   BellOff,
+  BookOpen,
   Code2,
   FileText,
+  Globe,
+  HandHelping,
+  MessageSquarePlus,
   Mic,
   MicOff,
   Monitor,
   MonitorOff,
   Pin,
+  Rocket,
   Search,
   Send,
   Sparkles,
   Users,
   Video,
   VideoOff,
+  X,
 } from 'lucide-react';
 import { useCampus } from '../../context/CampusContext';
 import { askGeminiAssistant } from '../../lib/api';
+import type { DirectMessage, MessageThread } from '../../types/campus';
 import { SmartImage } from '../ui/SmartImage';
+
+type ThreadCategoryFilter = 'all' | 'direct' | 'groups' | 'hubs' | 'hackathons';
+
+const NEED_STYLE: Record<NonNullable<DirectMessage['needType']>, { label: string; badge: string }> = {
+  general: { label: 'Message', badge: '' },
+  need_help: { label: 'Need / Request', badge: 'bg-amber-500/20 text-amber-300 border-amber-400/35' },
+  can_offer: { label: 'Can Offer / Help', badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/35' },
+  milestone: { label: 'Milestone Done', badge: 'bg-cyan-500/20 text-cyan-300 border-cyan-400/35' },
+};
 
 export const MessagesView: React.FC = () => {
   const {
@@ -30,15 +46,39 @@ export const MessagesView: React.FC = () => {
     reactToMessage,
     togglePinMessage,
     toggleMuteThread,
+    openDirectChatWithUser,
+    createGroupDiscussion,
+    createTeamFromChat,
+    setActiveTab,
     users,
     currentUser,
     colleges,
+    learningHubs,
+    hackathonEvents,
     showToast,
   } = useCampus();
 
   const [draft, setDraft] = useState('');
+  const [needType, setNeedType] = useState<NonNullable<DirectMessage['needType']>>('general');
   const [searchQuery, setSearchQuery] = useState('');
+  const [threadFilter, setThreadFilter] = useState<ThreadCategoryFilter>('all');
   const [suggesting, setSuggesting] = useState(false);
+
+  // New Chat / Group Discussion / Make Team modals
+  const [showNewModal, setShowNewModal] = useState(false);
+  const [newRoomType, setNewRoomType] = useState<'direct' | 'group_discussion' | 'hackathon_all'>('group_discussion');
+  const [newRoomTitle, setNewRoomTitle] = useState('');
+  const [newNeedsRaw, setNewNeedsRaw] = useState('Notes Needed, Team Role, Hardware Swap');
+  const [selectedParticipantIds, setSelectedParticipantIds] = useState<string[]>(['usr-ananya', 'usr-maya']);
+  const [selectedHackName, setSelectedHackName] = useState(hackathonEvents[0]?.name || 'National MedTech AI Challenge 2026');
+  const [selectedDirectUserId, setSelectedDirectUserId] = useState(
+    users.find((u) => u.id !== currentUser.id)?.id || ''
+  );
+
+  // Convert chat to Hackathon Team form
+  const [showTeamForm, setShowTeamForm] = useState(false);
+  const [teamTitleDraft, setTeamTitleDraft] = useState('');
+  const [teamHackDraft, setTeamHackDraft] = useState(hackathonEvents[0]?.name || 'National MedTech AI Challenge 2026');
 
   // Live Collaboration & Explicit Screen Sharing State
   const [meetingOpen, setMeetingOpen] = useState(false);
@@ -48,7 +88,15 @@ export const MessagesView: React.FC = () => {
   const [screenStream, setScreenStream] = useState<MediaStream | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
 
-  const activeThread = threads.find((t) => t.id === activeThreadId) || threads[0];
+  const visibleThreads = threads.filter((th) => {
+    if (threadFilter === 'direct') return th.type === 'direct';
+    if (threadFilter === 'groups') return th.type === 'group_discussion' || th.type === 'class_group';
+    if (threadFilter === 'hubs') return th.type === 'hub_room';
+    if (threadFilter === 'hackathons') return th.type === 'squad' || th.type === 'hackathon_all';
+    return true;
+  });
+
+  const activeThread = threads.find((t) => t.id === activeThreadId) || visibleThreads[0] || threads[0];
   const threadMessages = messages.filter(
     (m) =>
       m.threadId === activeThread?.id &&
@@ -88,7 +136,7 @@ export const MessagesView: React.FC = () => {
         return;
       }
     } catch {
-      // User declined browser picker or unsupported environment -> offer explicit canvas code stage fallback
+      // Fallback stage when display capture is declined or unsupported
     }
     setIsScreenSharing(true);
     setMeetingOpen(true);
@@ -108,17 +156,103 @@ export const MessagesView: React.FC = () => {
     setSuggesting(false);
   };
 
+  const handleCreateRoom = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newRoomType === 'direct') {
+      if (selectedDirectUserId) openDirectChatWithUser(selectedDirectUserId);
+      setShowNewModal(false);
+      return;
+    }
+    if (newRoomType === 'hackathon_all') {
+      createGroupDiscussion({
+        title: `${selectedHackName} — Open Chat`,
+        type: 'hackathon_all',
+        participantIds: selectedParticipantIds,
+        hackathonName: selectedHackName,
+        needsTags: newNeedsRaw.split(',').map((s) => s.trim()).filter(Boolean),
+      });
+      setShowNewModal(false);
+      return;
+    }
+    if (!newRoomTitle.trim()) return;
+    createGroupDiscussion({
+      title: newRoomTitle.trim(),
+      type: 'group_discussion',
+      participantIds: selectedParticipantIds,
+      needsTags: newNeedsRaw.split(',').map((s) => s.trim()).filter(Boolean),
+    });
+    setNewRoomTitle('');
+    setShowNewModal(false);
+  };
+
+  const threadIcon = (type: MessageThread['type']) => {
+    if (type === 'hub_room') return <BookOpen className="h-5 w-5 text-white" />;
+    if (type === 'hackathon_all' || type === 'squad') return <Rocket className="h-5 w-5 text-white" />;
+    if (type === 'group_discussion') return <Globe className="h-5 w-5 text-white" />;
+    return <Users className="h-5 w-5 text-white" />;
+  };
+
+  const threadSubtitle = (th: MessageThread, handle?: string) => {
+    switch (th.type) {
+      case 'squad':
+        return 'Hackathon Squad';
+      case 'hackathon_all':
+        return 'All-Participants Hackathon Chat';
+      case 'group_discussion':
+        return 'Group Discussion & Needs';
+      case 'hub_room':
+        return 'Learning Hub Room';
+      case 'class_group':
+        return 'Class / Dept Group';
+      default:
+        return `@${handle || 'peer'}`;
+    }
+  };
+
   return (
     <div className="mx-auto grid h-[calc(100vh-8rem)] max-w-6xl grid-cols-1 overflow-hidden rounded-3xl border border-white/10 glass-3d md:grid-cols-12">
-      {/* Threads List */}
-      <div className="border-b border-white/10 md:col-span-4 md:border-b-0 md:border-r">
-        <div className="border-b border-white/10 p-4">
-          <h2 className="font-display text-lg font-bold text-white">Chats & Live Rooms</h2>
-          <p className="text-xs text-slate-400">1-on-1 DMs, Class Groups & Hackathon Rooms</p>
+      {/* Threads List & Room Categories */}
+      <div className="flex flex-col border-b border-white/10 md:col-span-4 md:border-b-0 md:border-r">
+        <div className="space-y-2.5 border-b border-white/10 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-lg font-bold text-white">Chats & Live Rooms</h2>
+              <p className="text-[11px] text-slate-400">Personal, Groups, Hubs & Hackathons</p>
+            </div>
+            <button
+              onClick={() => setShowNewModal(true)}
+              className="ig-btn-gradient flex items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-bold text-white"
+            >
+              <MessageSquarePlus className="h-3.5 w-3.5" />
+              New
+            </button>
+          </div>
+
+          <div className="no-scrollbar flex gap-1 overflow-x-auto">
+            {[
+              { id: 'all', label: 'All' },
+              { id: 'direct', label: 'Personal' },
+              { id: 'groups', label: 'Groups' },
+              { id: 'hubs', label: 'Hubs' },
+              { id: 'hackathons', label: 'Hackathons' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setThreadFilter(tab.id as ThreadCategoryFilter)}
+                className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold transition ${
+                  threadFilter === tab.id
+                    ? 'bg-fuchsia-500/25 text-white ring-1 ring-fuchsia-400/50'
+                    : 'bg-white/5 text-slate-400 hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="max-h-60 overflow-y-auto p-2 md:max-h-[calc(100%-5rem)]">
-          {threads.map((th) => {
+        <div className="max-h-60 flex-1 overflow-y-auto p-2 md:max-h-none">
+          {visibleThreads.map((th) => {
             const pId = th.participantIds.find((id) => id !== currentUser.id);
             const pUser = users.find((u) => u.id === pId);
             const active = th.id === activeThread?.id;
@@ -133,7 +267,7 @@ export const MessagesView: React.FC = () => {
               >
                 {th.type !== 'direct' ? (
                   <div className="ig-btn-gradient flex h-11 w-11 shrink-0 items-center justify-center rounded-full">
-                    <Users className="h-5 w-5 text-white" />
+                    {threadIcon(th.type)}
                   </div>
                 ) : (
                   <div className="relative shrink-0">
@@ -149,16 +283,12 @@ export const MessagesView: React.FC = () => {
                 )}
 
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-1">
                     <span className="truncate text-sm font-bold text-white">{th.title}</span>
-                    <span className="text-[10px] text-slate-400">{th.lastActivity}</span>
+                    <span className="shrink-0 text-[10px] text-slate-400">{th.lastActivity}</span>
                   </div>
                   <p className="truncate text-xs text-slate-400">
-                    {th.type === 'squad'
-                      ? 'Hackathon Squad'
-                      : th.type === 'class_group'
-                      ? 'Class / Dept Group'
-                      : `@${pUser?.handle || 'peer'}`}
+                    {threadSubtitle(th, pUser?.handle)}
                     {th.muted ? ' • Muted' : ''}
                   </p>
                 </div>
@@ -171,11 +301,17 @@ export const MessagesView: React.FC = () => {
               </button>
             );
           })}
+
+          {visibleThreads.length === 0 && (
+            <div className="p-4 text-center text-xs text-slate-400">
+              No rooms in this filter yet. Click <strong>New</strong> to start one!
+            </div>
+          )}
         </div>
       </div>
 
       {/* Active Conversation & Live Study Room */}
-      <div className="flex flex-col md:col-span-8">
+      <div className="flex min-h-0 flex-col md:col-span-8">
         {activeThread ? (
           <>
             {/* Top Bar */}
@@ -183,7 +319,7 @@ export const MessagesView: React.FC = () => {
               <div className="flex items-center gap-3">
                 {activeThread.type !== 'direct' ? (
                   <div className="ig-btn-gradient flex h-10 w-10 items-center justify-center rounded-full">
-                    <Users className="h-5 w-5 text-white" />
+                    {threadIcon(activeThread.type)}
                   </div>
                 ) : (
                   <SmartImage
@@ -199,7 +335,7 @@ export const MessagesView: React.FC = () => {
                   </div>
                   <p className="text-[11px] text-slate-400">
                     {activeThread.type !== 'direct'
-                      ? `${activeThread.participantIds.length} Collaborators`
+                      ? `${activeThread.participantIds.length} Members • ${threadSubtitle(activeThread)}`
                       : `${peerCollege?.shortName || ''} • ${peer?.department || ''}`}
                   </p>
                 </div>
@@ -212,9 +348,43 @@ export const MessagesView: React.FC = () => {
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search chat..."
-                    className="w-32 rounded-full border border-white/10 bg-slate-900 py-1 pl-8 pr-3 text-xs text-white focus:outline-none"
+                    className="w-28 rounded-full border border-white/10 bg-slate-900 py-1 pl-8 pr-3 text-xs text-white focus:outline-none"
                   />
                 </div>
+
+                {(activeThread.type === 'direct' || activeThread.type === 'group_discussion') && (
+                  <button
+                    onClick={() => {
+                      setTeamTitleDraft(`${activeThread.title} Squad`);
+                      setShowTeamForm((v) => !v);
+                    }}
+                    className="flex items-center gap-1 rounded-full border border-fuchsia-400/35 bg-fuchsia-500/15 px-3 py-1.5 text-xs font-semibold text-fuchsia-200 hover:bg-fuchsia-500/25"
+                  >
+                    <Rocket className="h-3.5 w-3.5" />
+                    Make Team
+                  </button>
+                )}
+
+                {(activeThread.type === 'squad' || activeThread.type === 'hackathon_all') && (
+                  <button
+                    onClick={() => setActiveTab('hackathons')}
+                    className="flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/25"
+                  >
+                    <Rocket className="h-3.5 w-3.5" />
+                    Tracker
+                  </button>
+                )}
+
+                {activeThread.type === 'hub_room' && (
+                  <button
+                    onClick={() => setActiveTab('hubs')}
+                    className="flex items-center gap-1 rounded-full border border-violet-400/35 bg-violet-500/15 px-3 py-1.5 text-xs font-semibold text-violet-200 hover:bg-violet-500/25"
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    Hub Board
+                  </button>
+                )}
+
                 <button
                   onClick={() => setMeetingOpen((v) => !v)}
                   className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
@@ -224,7 +394,7 @@ export const MessagesView: React.FC = () => {
                   }`}
                 >
                   <Video className="h-3.5 w-3.5" />
-                  {meetingOpen ? 'Close Call' : 'Live Call'}
+                  {meetingOpen ? 'Close Call' : 'Call'}
                 </button>
                 <button
                   onClick={isScreenSharing ? stopScreenShare : startExplicitScreenShare}
@@ -235,7 +405,7 @@ export const MessagesView: React.FC = () => {
                   }`}
                 >
                   {isScreenSharing ? <MonitorOff className="h-3.5 w-3.5" /> : <Monitor className="h-3.5 w-3.5" />}
-                  {isScreenSharing ? 'Stop Share' : 'Share Screen'}
+                  {isScreenSharing ? 'Stop' : 'Share'}
                 </button>
                 <button
                   onClick={() => toggleMuteThread(activeThread.id)}
@@ -248,6 +418,61 @@ export const MessagesView: React.FC = () => {
                 </button>
               </div>
             </div>
+
+            {/* Needs & Tags Strip for Group Discussions / Hackathon Rooms / Hubs */}
+            {activeThread.needsTags && activeThread.needsTags.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 border-b border-white/10 bg-white/[0.02] px-5 py-2 text-[10px]">
+                <span className="flex items-center gap-1 font-bold uppercase text-cyan-300">
+                  <HandHelping className="h-3 w-3" /> Topics & Needs:
+                </span>
+                {activeThread.needsTags.map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => setDraft((d) => (d ? `${d} #${tag}` : `[${tag}] `))}
+                    className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-slate-200 hover:border-cyan-400/50"
+                  >
+                    {tag}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Quick Convert Personal / Group Chat to Hackathon Team */}
+            {showTeamForm && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  createTeamFromChat(activeThread.id, teamTitleDraft, teamHackDraft);
+                  setShowTeamForm(false);
+                }}
+                className="flex flex-wrap items-center gap-2 border-b border-white/10 bg-fuchsia-950/35 px-5 py-3 text-xs"
+              >
+                <input
+                  required
+                  value={teamTitleDraft}
+                  onChange={(e) => setTeamTitleDraft(e.target.value)}
+                  placeholder="Squad Project Title..."
+                  className="min-w-[160px] flex-1 rounded-xl border border-white/15 bg-slate-900 px-3 py-1.5 text-white"
+                />
+                <input
+                  value={teamHackDraft}
+                  onChange={(e) => setTeamHackDraft(e.target.value)}
+                  placeholder="Hackathon Name..."
+                  className="min-w-[160px] flex-1 rounded-xl border border-white/15 bg-slate-900 px-3 py-1.5 text-white"
+                />
+                <button type="submit" className="ig-btn-gradient rounded-xl px-4 py-1.5 font-semibold text-white">
+                  Create Squad
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowTeamForm(false)}
+                  className="rounded-xl bg-white/10 px-2.5 py-1.5 text-slate-300"
+                >
+                  Cancel
+                </button>
+              </form>
+            )}
 
             {/* Live Audio/Video & Screen Sharing Stage */}
             {meetingOpen && (
@@ -308,7 +533,7 @@ export const MessagesView: React.FC = () => {
                   )
                 ) : (
                   <p className="text-xs text-slate-400">
-                    Voice room connected. Click <strong>Share Screen</strong> above to start explicit screen sharing with a live privacy indicator.
+                    Voice room connected. Click <strong>Share</strong> above to start explicit screen sharing with a live privacy indicator.
                   </p>
                 )}
               </div>
@@ -327,6 +552,7 @@ export const MessagesView: React.FC = () => {
               {threadMessages.map((msg) => {
                 const isMine = msg.senderId === currentUser.id;
                 const sender = users.find((u) => u.id === msg.senderId);
+                const needBadge = msg.needType && msg.needType !== 'general' ? NEED_STYLE[msg.needType] : null;
                 return (
                   <div
                     key={msg.id}
@@ -334,7 +560,7 @@ export const MessagesView: React.FC = () => {
                   >
                     {!isMine && (
                       <span className="mb-1 text-[10px] font-semibold text-slate-400">
-                        {sender?.fullName}
+                        {sender?.fullName} {sender?.department ? `• ${sender.department}` : ''}
                       </span>
                     )}
                     <div
@@ -344,6 +570,11 @@ export const MessagesView: React.FC = () => {
                           : 'border border-white/10 bg-white/[0.06] text-slate-100 rounded-bl-sm'
                       }`}
                     >
+                      {needBadge && (
+                        <span className={`mb-1.5 inline-block rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${needBadge.badge}`}>
+                          {needBadge.label}
+                        </span>
+                      )}
                       <p>{msg.body}</p>
                       {msg.attachment && (
                         <div className="mt-2 flex items-center gap-2 rounded-xl bg-black/30 px-3 py-1.5 text-xs">
@@ -365,17 +596,14 @@ export const MessagesView: React.FC = () => {
                         </span>
                       )}
                       <div className="hidden gap-1 group-hover:flex">
-                        <button
-                          onClick={() => reactToMessage(msg.id, '🔥')}
-                          className="text-[11px] hover:scale-125"
-                        >
+                        <button onClick={() => reactToMessage(msg.id, '🔥')} className="text-[11px] hover:scale-125">
                           🔥
                         </button>
-                        <button
-                          onClick={() => reactToMessage(msg.id, '❤️')}
-                          className="text-[11px] hover:scale-125"
-                        >
+                        <button onClick={() => reactToMessage(msg.id, '❤️')} className="text-[11px] hover:scale-125">
                           ❤️
+                        </button>
+                        <button onClick={() => reactToMessage(msg.id, '👍')} className="text-[11px] hover:scale-125">
+                          👍
                         </button>
                         <button
                           onClick={() => togglePinMessage(msg.id)}
@@ -391,62 +619,78 @@ export const MessagesView: React.FC = () => {
               })}
             </div>
 
-            {/* Composer */}
+            {/* Composer with Need/Offer Type Selector */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                sendMessage(activeThread.id, draft);
+                sendMessage(activeThread.id, draft, undefined, needType);
                 setDraft('');
+                setNeedType('general');
               }}
-              className="flex flex-wrap items-center gap-2 border-t border-white/10 p-4"
+              className="space-y-2 border-t border-white/10 p-3.5"
             >
-              <label
-                title="Attach PDF, Code, or Document"
-                className="cursor-pointer rounded-full border border-white/10 bg-white/5 p-2.5 text-slate-300 hover:bg-white/15"
-              >
-                <FileText className="h-4 w-4" />
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(['general', 'need_help', 'can_offer', 'milestone'] as const).map((nt) => (
+                  <button
+                    key={nt}
+                    type="button"
+                    onClick={() => setNeedType(nt)}
+                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold transition ${
+                      needType === nt
+                        ? 'bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-400/50'
+                        : 'bg-white/5 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {NEED_STYLE[nt].label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label
+                  title="Attach PDF, Code, or Document"
+                  className="cursor-pointer rounded-full border border-white/10 bg-white/5 p-2.5 text-slate-300 hover:bg-white/15"
+                >
+                  <FileText className="h-4 w-4" />
+                  <input
+                    type="file"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      const ext = file.name.split('.').pop()?.toLowerCase() || '';
+                      const kind = ['ts', 'tsx', 'js', 'py', 'c', 'cpp', 'json'].includes(ext)
+                        ? 'code'
+                        : ['png', 'jpg', 'jpeg', 'webp'].includes(ext)
+                        ? 'image'
+                        : 'pdf';
+                      sendMessage(activeThread.id, `Shared file: ${file.name}`, { name: file.name, kind }, needType);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={handleSuggestReply}
+                  disabled={suggesting}
+                  className="flex items-center gap-1 rounded-full border border-cyan-400/30 bg-cyan-500/15 px-3 py-2 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/25"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {suggesting ? '...' : 'AI Reply'}
+                </button>
                 <input
-                  type="file"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    const ext = file.name.split('.').pop()?.toLowerCase() || '';
-                    const kind = ['ts', 'tsx', 'js', 'py', 'c', 'cpp', 'json'].includes(ext)
-                      ? 'code'
-                      : ['png', 'jpg', 'jpeg', 'webp'].includes(ext)
-                      ? 'image'
-                      : 'pdf';
-                    sendMessage(activeThread.id, `Shared file: ${file.name}`, {
-                      name: file.name,
-                      kind,
-                    });
-                    e.target.value = '';
-                  }}
+                  type="text"
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  placeholder={`Message ${activeThread.title}...`}
+                  className="min-w-[160px] flex-1 rounded-full border border-white/10 bg-slate-900/80 px-4 py-2 text-sm text-white placeholder:text-slate-500 focus:border-fuchsia-500 focus:outline-none"
                 />
-              </label>
-              <button
-                type="button"
-                onClick={handleSuggestReply}
-                disabled={suggesting}
-                className="flex items-center gap-1 rounded-full border border-cyan-400/30 bg-cyan-500/15 px-3 py-2 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/25"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                {suggesting ? '...' : 'AI Reply'}
-              </button>
-              <input
-                type="text"
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                placeholder={`Message ${activeThread.title}...`}
-                className="min-w-[160px] flex-1 rounded-full border border-white/10 bg-slate-900/80 px-4 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-fuchsia-500 focus:outline-none"
-              />
-              <button
-                type="submit"
-                className="ig-btn-gradient flex h-10 w-10 items-center justify-center rounded-full text-white"
-              >
-                <Send className="h-4 w-4" />
-              </button>
+                <button
+                  type="submit"
+                  className="ig-btn-gradient flex h-10 w-10 items-center justify-center rounded-full text-white"
+                >
+                  <Send className="h-4 w-4" />
+                </button>
+              </div>
             </form>
           </>
         ) : (
@@ -455,6 +699,129 @@ export const MessagesView: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* Create Personal / Group Discussion / Hackathon Chat Modal */}
+      {showNewModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
+          <form onSubmit={handleCreateRoom} className="glass-3d w-full max-w-lg space-y-4 rounded-3xl p-6">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-lg font-bold text-white">Start Chat, Group Discussion or Hack Room</h3>
+              <button
+                type="button"
+                onClick={() => setShowNewModal(false)}
+                className="rounded-full bg-white/10 p-1.5 text-slate-300"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 rounded-2xl bg-slate-900 p-1 text-xs">
+              {[
+                { id: 'direct', label: 'Personal DM' },
+                { id: 'group_discussion', label: 'Group Discussion' },
+                { id: 'hackathon_all', label: 'Hackathon Room' },
+              ].map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setNewRoomType(m.id as typeof newRoomType)}
+                  className={`rounded-xl py-2 font-semibold transition ${
+                    newRoomType === m.id ? 'ig-btn-gradient text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            {newRoomType === 'direct' ? (
+              <select
+                value={selectedDirectUserId}
+                onChange={(e) => setSelectedDirectUserId(e.target.value)}
+                className="w-full rounded-2xl border border-white/10 bg-slate-900 px-4 py-2.5 text-sm text-white"
+              >
+                {users
+                  .filter((u) => u.id !== currentUser.id)
+                  .map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.fullName} • {u.department} {u.academicYear || ''}
+                    </option>
+                  ))}
+              </select>
+            ) : (
+              <>
+                {newRoomType === 'group_discussion' ? (
+                  <input
+                    required
+                    value={newRoomTitle}
+                    onChange={(e) => setNewRoomTitle(e.target.value)}
+                    placeholder="Group Topic (e.g. Hostel Hardware & Book Exchange)"
+                    className="w-full rounded-2xl border border-white/10 bg-slate-900 px-4 py-2.5 text-sm text-white"
+                  />
+                ) : (
+                  <select
+                    value={selectedHackName}
+                    onChange={(e) => setSelectedHackName(e.target.value)}
+                    className="w-full rounded-2xl border border-white/10 bg-slate-900 px-4 py-2.5 text-sm text-white"
+                  >
+                    {hackathonEvents.map((ev) => (
+                      <option key={ev.id} value={ev.name}>
+                        {ev.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                <input
+                  value={newNeedsRaw}
+                  onChange={(e) => setNewNeedsRaw(e.target.value)}
+                  placeholder="Needs / Topics Tags (comma-separated)"
+                  className="w-full rounded-2xl border border-white/10 bg-slate-900 px-4 py-2.5 text-xs text-white"
+                />
+
+                <div>
+                  <p className="mb-1.5 text-xs text-slate-400">Select Members ({selectedParticipantIds.length} picked)</p>
+                  <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
+                    {users
+                      .filter((u) => u.id !== currentUser.id)
+                      .map((u) => {
+                        const checked = selectedParticipantIds.includes(u.id);
+                        return (
+                          <button
+                            key={u.id}
+                            type="button"
+                            onClick={() =>
+                              setSelectedParticipantIds((prev) =>
+                                checked ? prev.filter((id) => id !== u.id) : [...prev, u.id]
+                              )
+                            }
+                            className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
+                              checked
+                                ? 'bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-400'
+                                : 'bg-white/5 text-slate-400'
+                            }`}
+                          >
+                            {u.fullName}
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
+              </>
+            )}
+
+            <button type="submit" className="ig-btn-gradient w-full rounded-2xl py-2.5 text-sm font-bold text-white">
+              {newRoomType === 'direct' ? 'Open Personal Chat' : 'Launch Room'}
+            </button>
+
+            {learningHubs.length > 0 && newRoomType === 'group_discussion' && (
+              <p className="text-center text-[11px] text-slate-400">
+                Tip: You can also open any Learning Hub’s chat directly from <strong>Learning Hubs</strong>!
+              </p>
+            )}
+          </form>
+        </div>
+      )}
     </div>
   );
 };
