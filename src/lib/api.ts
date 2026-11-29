@@ -81,9 +81,9 @@ export async function reviewVerificationApi(
   actorRole: string,
   actorCollegeId: string,
   token?: string | null
-) {
+): Promise<{ ok: boolean; error?: string }> {
   try {
-    await fetch(`/api/admin/verifications/${userId}/review`, {
+    const res = await fetch(`/api/admin/verifications/${userId}/review`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -91,8 +91,13 @@ export async function reviewVerificationApi(
       },
       body: JSON.stringify({ status, reason, actorRole, actorCollegeId }),
     });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      return { ok: false, error: data.error || `Review sync failed (HTTP ${res.status})` };
+    }
+    return { ok: true };
   } catch {
-    // Local context updates state as well
+    return { ok: false, error: 'Network error while syncing review' };
   }
 }
 
@@ -182,6 +187,41 @@ export async function pushServerStateSnapshot(snapshot: Record<string, unknown>)
     return res.ok;
   } catch {
     return false;
+  }
+}
+
+export async function fetchSessionUserApi(token: string): Promise<AuthUserSummary | null> {
+  try {
+    const res = await fetch('/api/auth/session', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data?.user || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function changePasswordApi(
+  token: string,
+  currentPassword: string,
+  newPassword: string
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch('/api/auth/change-password', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+    const data = await res.json();
+    if (!res.ok) return { ok: false, error: data.error || 'Could not update password' };
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Network error while updating password' };
   }
 }
 

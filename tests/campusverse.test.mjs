@@ -117,20 +117,8 @@ describe('Auth, Tenant Isolation & AI API Integration', () => {
     assert.equal(regData.user.verificationStatus, 'pending_verification');
     assert.equal(regData.user.selfieDataUrl, undefined);
 
-    // Cross-college admin (col-aurora) must be rejected with 403
-    const crossReview = await fetch(`${baseUrl}/api/admin/verifications/${regData.user.userId}/review`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        status: 'approved',
-        actorRole: 'college_admin',
-        actorCollegeId: 'col-aurora',
-      }),
-    });
-    assert.equal(crossReview.status, 403);
-
-    // Same-college admin (col-horizon) succeeds
-    const validReview = await fetch(`${baseUrl}/api/admin/verifications/${regData.user.userId}/review`, {
+    // Forged unauthenticated admin review must fail with 401
+    const unauthReview = await fetch(`${baseUrl}/api/admin/verifications/${regData.user.userId}/review`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -139,7 +127,98 @@ describe('Auth, Tenant Isolation & AI API Integration', () => {
         actorCollegeId: 'col-horizon',
       }),
     });
+    assert.equal(unauthReview.status, 401);
+
+    // Log in as Student -> must fail with 403
+    const stuLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: '9876543210', password: 'Campus@123' }),
+    });
+    const stuLogin = await stuLoginRes.json();
+    const stuReview = await fetch(`${baseUrl}/api/admin/verifications/${regData.user.userId}/review`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${stuLogin.token}`,
+      },
+      body: JSON.stringify({ status: 'approved' }),
+    });
+    assert.equal(stuReview.status, 403);
+
+    // Log in as Rathinam College Admin (col-rathinam) -> cross-college review on col-horizon student must fail with 403
+    const rathinamLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: '9876500101', password: process.env.RATHINAM_ADMIN_PASS || 'Rathinam@2026' }),
+    });
+    assert.equal(rathinamLoginRes.status, 200);
+    const rathinamLogin = await rathinamLoginRes.json();
+    assert.equal(rathinamLogin.user.collegeId, 'col-rathinam');
+
+    const crossReview = await fetch(`${baseUrl}/api/admin/verifications/${regData.user.userId}/review`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${rathinamLogin.token}`,
+      },
+      body: JSON.stringify({ status: 'approved' }),
+    });
+    assert.equal(crossReview.status, 403);
+
+    // Same-college admin (col-horizon) succeeds with Bearer token
+    const horizonAdminRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: '9876500001', password: 'Admin@123' }),
+    });
+    assert.equal(horizonAdminRes.status, 200);
+    const horizonAdmin = await horizonAdminRes.json();
+
+    const validReview = await fetch(`${baseUrl}/api/admin/verifications/${regData.user.userId}/review`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${horizonAdmin.token}`,
+      },
+      body: JSON.stringify({ status: 'approved' }),
+    });
     assert.equal(validReview.status, 200);
+
+    // Student changes password and verifies login with the new password
+    const badChange = await fetch(`${baseUrl}/api/auth/change-password`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${regData.token}`,
+      },
+      body: JSON.stringify({ currentPassword: 'WrongPassword', newPassword: 'UpdatedCampus@99' }),
+    });
+    assert.equal(badChange.status, 401);
+
+    const goodChange = await fetch(`${baseUrl}/api/auth/change-password`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${regData.token}`,
+      },
+      body: JSON.stringify({ currentPassword: 'MySecretPassword1!', newPassword: 'UpdatedCampus@99' }),
+    });
+    assert.equal(goodChange.status, 200);
+
+    const oldPassLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: uniquePhone, password: 'MySecretPassword1!' }),
+    });
+    assert.equal(oldPassLogin.status, 401);
+
+    const newPassLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: uniquePhone, password: 'UpdatedCampus@99' }),
+    });
+    assert.equal(newPassLogin.status, 200);
   });
 
   it('rejects empty Gemini prompt and handles valid prompt gracefully', async () => {
@@ -161,7 +240,7 @@ describe('Auth, Tenant Isolation & AI API Integration', () => {
     assert.ok(okData.reply.length > 20);
   });
 
-  it('persists full workspace state snapshot and restricts /api/admin/overview to admins', async () => {
+  it('persists full workspace state snapshot and restricts /api/admin/overview to authenticated admins', async () => {
     const putRes = await fetch(`${baseUrl}/api/state`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -187,13 +266,36 @@ describe('Auth, Tenant Isolation & AI API Integration', () => {
     const afterMsgState = await (await fetch(`${baseUrl}/api/state`)).json();
     assert.ok(afterMsgState.snapshot?.messages?.some((m) => m.body === 'Hello from Phone A!'));
 
-    const forbiddenAdmin = await fetch(`${baseUrl}/api/admin/overview?role=student&collegeId=col-horizon`);
+    // Forged unauthenticated query string must fail with 401
+    const unauthAdmin = await fetch(`${baseUrl}/api/admin/overview?role=college_admin&collegeId=col-horizon`);
+    assert.equal(unauthAdmin.status, 401);
+
+    // Non-admin student token must fail with 403
+    const stuLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: '9876543210', password: 'Campus@123' }),
+    });
+    const stuLogin = await stuLoginRes.json();
+    const forbiddenAdmin = await fetch(`${baseUrl}/api/admin/overview`, {
+      headers: { Authorization: `Bearer ${stuLogin.token}` },
+    });
     assert.equal(forbiddenAdmin.status, 403);
 
-    const okAdmin = await fetch(`${baseUrl}/api/admin/overview?role=college_admin&collegeId=col-horizon`);
+    // Authenticated Rathinam Admin receives only col-rathinam accounts
+    const rathinamAdminRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: '9876500101', password: process.env.RATHINAM_ADMIN_PASS || 'Rathinam@2026' }),
+    });
+    const rathinamAdmin = await rathinamAdminRes.json();
+    const okAdmin = await fetch(`${baseUrl}/api/admin/overview`, {
+      headers: { Authorization: `Bearer ${rathinamAdmin.token}` },
+    });
     assert.equal(okAdmin.status, 200);
     const adminData = await okAdmin.json();
     assert.ok(Array.isArray(adminData.accounts));
-    assert.ok(adminData.accounts.every((a) => a.collegeId === 'col-horizon'));
+    assert.ok(adminData.accounts.some((a) => a.collegeId === 'col-rathinam'));
+    assert.ok(adminData.accounts.every((a) => a.collegeId === 'col-rathinam'));
   });
 });

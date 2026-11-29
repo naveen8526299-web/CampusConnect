@@ -13,6 +13,7 @@ import {
   Globe,
   Hand,
   HeartHandshake,
+  KeyRound,
   Lock,
   MapPin,
   MessageCircle,
@@ -25,6 +26,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useCampus } from '../../context/CampusContext';
+import { changePasswordApi } from '../../lib/api';
 import type { SnapVisibilityMode } from '../../types/campus';
 import { SmartImage } from '../ui/SmartImage';
 import { Tilt3DCard } from '../ui/Tilt3DCard';
@@ -47,6 +49,7 @@ const QUICK_MOODS = [
 
 export const ProfileView: React.FC = () => {
   const {
+    authToken,
     currentUser,
     setActiveTab,
     activeCollege,
@@ -66,11 +69,15 @@ export const ProfileView: React.FC = () => {
     exportMyData,
     resetLocalWorkspace,
     setIsAuthModalOpen,
+    showToast,
   } = useCampus();
 
   const [editingBio, setEditingBio] = useState(false);
   const [bioDraft, setBioDraft] = useState(currentUser.bio);
   const [skillsDraft, setSkillsDraft] = useState(currentUser.skills.join(', '));
+  const [currentPassInput, setCurrentPassInput] = useState('');
+  const [newPassInput, setNewPassInput] = useState('');
+  const [changingPass, setChangingPass] = useState(false);
   const [galleryTab, setGalleryTab] = useState<
     'posts' | 'projects' | 'saved' | 'network' | 'snap_radar'
   >('snap_radar');
@@ -314,6 +321,49 @@ export const ProfileView: React.FC = () => {
               </div>
             </div>
           )}
+
+          <div className="space-y-2 border-t border-white/10 pt-3">
+            <p className="flex items-center gap-1.5 text-xs font-bold text-white">
+              <KeyRound className="h-3.5 w-3.5 text-amber-300" /> Change Account Password
+            </p>
+            <input
+              type="password"
+              value={currentPassInput}
+              onChange={(e) => setCurrentPassInput(e.target.value)}
+              placeholder="Current password"
+              className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+            />
+            <input
+              type="password"
+              value={newPassInput}
+              onChange={(e) => setNewPassInput(e.target.value)}
+              placeholder="New password (min 6 chars)"
+              className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+            />
+            <button
+              type="button"
+              disabled={changingPass || !authToken || newPassInput.length < 6}
+              onClick={async () => {
+                if (!authToken) {
+                  showToast('Sign in with your mobile & password to update password.');
+                  return;
+                }
+                setChangingPass(true);
+                const res = await changePasswordApi(authToken, currentPassInput, newPassInput);
+                setChangingPass(false);
+                if (!res.ok) {
+                  showToast(res.error || 'Could not update password');
+                  return;
+                }
+                setCurrentPassInput('');
+                setNewPassInput('');
+                showToast('Password updated securely in vault!');
+              }}
+              className="w-full rounded-xl bg-amber-500/20 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/30 disabled:opacity-40"
+            >
+              {changingPass ? 'Updating Password...' : 'Update Password'}
+            </button>
+          </div>
 
           <div className="space-y-2 border-t border-white/10 pt-3">
             <button

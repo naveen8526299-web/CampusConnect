@@ -143,11 +143,40 @@ function createInitialStore() {
         department: 'Platform Trust & Governance',
         verificationStatus: 'approved',
       },
+      '9876500101': {
+        userId: 'usr-rathinam-admin',
+        phone: '9876500101',
+        passwordHash: hashPassword(process.env.RATHINAM_ADMIN_PASS || 'Rathinam@2026'),
+        role: 'college_admin',
+        collegeId: 'col-rathinam',
+        fullName: 'Rathinam Campus Admin',
+        handle: 'admin.rathinam',
+        department: 'Administration',
+        verificationStatus: 'approved',
+      },
     },
     verifications: {},
     auditTrail: [],
     workspaceSnapshot: null,
   };
+}
+
+function ensureBootstrapAccounts(targetStore) {
+  if (!targetStore.authUsers) targetStore.authUsers = {};
+  if (!targetStore.authUsers['9876500101']) {
+    targetStore.authUsers['9876500101'] = {
+      userId: 'usr-rathinam-admin',
+      phone: '9876500101',
+      passwordHash: hashPassword(process.env.RATHINAM_ADMIN_PASS || 'Rathinam@2026'),
+      role: 'college_admin',
+      collegeId: 'col-rathinam',
+      fullName: 'Rathinam Campus Admin',
+      handle: 'admin.rathinam',
+      department: 'Administration',
+      verificationStatus: 'approved',
+    };
+  }
+  return targetStore;
 }
 
 function loadStore() {
@@ -156,6 +185,7 @@ function loadStore() {
       if (fs.existsSync(candidate)) {
         const raw = JSON.parse(fs.readFileSync(candidate, 'utf8'));
         if (raw && raw.authUsers) {
+          ensureBootstrapAccounts(raw);
           if (candidate !== DB_PATH) saveStore(raw);
           return raw;
         }
@@ -180,7 +210,7 @@ function saveStore(targetStore = store) {
   }
 }
 
-const BLOB_DB_KEY = 'campusverse/db.json';
+const BLOB_DB_KEY = 'campusverse/live-v2.json';
 const hasVercelBlob = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN);
 let lastBlobSyncAt = 0;
 
@@ -504,13 +534,40 @@ app.get('/api/auth/session', (req, res) => {
   return res.json({ user: sanitizePublicAccount(account) });
 });
 
+app.post('/api/auth/change-password', async (req, res) => {
+  await syncStoreFromCloud(true);
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  const session = verifySessionToken(token);
+  if (!session) return res.status(401).json({ error: 'Valid signed session required.' });
+
+  const currentPassword = String(req.body?.currentPassword || '');
+  const newPassword = String(req.body?.newPassword || '');
+  if (newPassword.length < 6) {
+    return res.status(400).json({ error: 'New password must be at least 6 characters.' });
+  }
+
+  const account = Object.values(store.authUsers).find((u) => u.userId === session.userId);
+  if (!account || !verifyPassword(currentPassword, account.passwordHash)) {
+    return res.status(401).json({ error: 'Current password is incorrect.' });
+  }
+
+  account.passwordHash = hashPassword(newPassword);
+  recordAudit(account.collegeId, account.fullName, account.role, 'PASSWORD_CHANGED', 'Updated account credentials');
+  await persistStore(store);
+  return res.json({ ok: true });
+});
+
 app.post('/api/admin/verifications/:userId/review', async (req, res) => {
   await syncStoreFromCloud(true);
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
   const session = verifySessionToken(token);
-  const actorRole = session?.role || req.body?.actorRole;
-  const actorCollegeId = session?.collegeId || req.body?.actorCollegeId;
+  if (!session) {
+    return res.status(401).json({ error: 'Admin authentication required.' });
+  }
+  const actorRole = session.role;
+  const actorCollegeId = session.collegeId;
 
   if (!['college_admin', 'hod', 'admin', 'principal', 'super_admin'].includes(actorRole)) {
     return res.status(403).json({ error: 'Only authorized college or platform admins can verify students.' });
@@ -818,8 +875,11 @@ app.get('/api/admin/overview', async (req, res) => {
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
   const session = verifySessionToken(token);
-  const role = session?.role || String(req.query.role || '');
-  const collegeId = session?.collegeId || String(req.query.collegeId || '');
+  if (!session) {
+    return res.status(401).json({ error: 'Admin authorization required.' });
+  }
+  const role = session.role;
+  const collegeId = session.collegeId;
 
   if (!['college_admin', 'hod', 'admin', 'principal', 'super_admin'].includes(role)) {
     return res.status(403).json({ error: 'Admin authorization required.' });

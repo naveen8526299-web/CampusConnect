@@ -24,6 +24,7 @@ import {
 import {
   type AuthUserSummary,
   fetchServerSync,
+  fetchSessionUserApi,
   logInstitutionalAudit,
   pushServerStateSnapshot,
   reviewVerificationApi,
@@ -69,7 +70,6 @@ interface CampusContextValue {
   activeCollege: College;
   users: CampusUser[];
   currentUser: CampusUser;
-  switchUser: (userId: string) => void;
   loginSuccessApply: (payload: {
     token: string;
     userId: string;
@@ -343,11 +343,11 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     navigate(TAB_TO_PATH[tab] || '/feed');
   };
   const [authToken, setAuthToken] = useState<string | null>(null);
-  const [isSignedOut, setIsSignedOut] = useState<boolean>(false);
+  const [isSignedOut, setIsSignedOut] = useState<boolean>(true);
   const [colleges, setColleges] = useState<College[]>(SEED_COLLEGES);
   const [users, setUsers] = useState<CampusUser[]>(SEED_USERS);
   const [currentUserId, setCurrentUserId] = useState<string>('usr-aarav');
-  const [activeCollegeId, setActiveCollegeId] = useState<string>('col-horizon');
+  const [activeCollegeId, setActiveCollegeId] = useState<string>('col-rathinam');
   const [verifications, setVerifications] = useState<VerificationSubmission[]>(SEED_VERIFICATIONS);
   const [connectedUserIds, setConnectedUserIds] = useState<string[]>([
     'usr-maya',
@@ -387,7 +387,7 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [viewingStoryId, setViewingStoryId] = useState<string | null>(null);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(true);
 
   const mergeRegisteredMembersIntoUsers = (
     baseUsers: CampusUser[],
@@ -407,7 +407,7 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       } else {
         byId.set(acc.userId, {
           id: acc.userId,
-          collegeId: acc.collegeId || 'col-horizon',
+          collegeId: acc.collegeId || 'col-rathinam',
           role: (acc.role as CampusUser['role']) || 'student',
           verificationStatus: (acc.verificationStatus as VerificationStatus) || 'pending_verification',
           fullName: acc.fullName,
@@ -448,11 +448,27 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return Array.from(byId.values());
   };
 
+  const mergeCollegesById = (list: College[]): College[] => {
+    const byId = new Map(SEED_COLLEGES.map((c) => [c.id, c]));
+    for (const col of list) {
+      if (col && col.id) byId.set(col.id, col);
+    }
+    return Array.from(byId.values());
+  };
+
+  const mergeUsersWithSeed = (list: CampusUser[]): CampusUser[] => {
+    const byId = new Map(SEED_USERS.map((u) => [u.id, u]));
+    for (const u of list) {
+      if (u && u.id) byId.set(u.id, u);
+    }
+    return Array.from(byId.values());
+  };
+
   const applySharedSnapshot = (s: Record<string, any> | null, registeredMembers: AuthUserSummary[] = []) => {
     if (s) {
-      if (Array.isArray(s.colleges)) setColleges(s.colleges);
+      if (Array.isArray(s.colleges)) setColleges(mergeCollegesById(s.colleges));
       if (Array.isArray(s.users)) {
-        setUsers(mergeRegisteredMembersIntoUsers(s.users, registeredMembers));
+        setUsers(mergeRegisteredMembersIntoUsers(mergeUsersWithSeed(s.users), registeredMembers));
       } else if (registeredMembers.length > 0) {
         setUsers((prev) => mergeRegisteredMembersIntoUsers(prev, registeredMembers));
       }
@@ -479,16 +495,26 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   useEffect(() => {
+    let storedToken: string | null = null;
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed.colleges) setColleges(parsed.colleges);
-        if (parsed.users) setUsers(parsed.users);
-        if (parsed.currentUserId) setCurrentUserId(parsed.currentUserId);
-        if (parsed.activeCollegeId) setActiveCollegeId(parsed.activeCollegeId);
-        if (parsed.authToken) setAuthToken(parsed.authToken);
-        if (typeof parsed.isSignedOut === 'boolean') setIsSignedOut(parsed.isSignedOut);
+        if (parsed.colleges) setColleges(mergeCollegesById(parsed.colleges));
+        if (parsed.users) setUsers(mergeUsersWithSeed(parsed.users));
+        const hasValidLocalSession = Boolean(parsed.authToken && parsed.isSignedOut !== true);
+        if (hasValidLocalSession) {
+          storedToken = parsed.authToken;
+          setAuthToken(parsed.authToken);
+          setIsSignedOut(false);
+          setIsAuthModalOpen(false);
+          if (parsed.currentUserId) setCurrentUserId(parsed.currentUserId);
+          if (parsed.activeCollegeId) setActiveCollegeId(parsed.activeCollegeId);
+        } else {
+          setAuthToken(null);
+          setIsSignedOut(true);
+          setIsAuthModalOpen(true);
+        }
         if (parsed.verifications) setVerifications(parsed.verifications);
         if (parsed.connectedUserIds) setConnectedUserIds(parsed.connectedUserIds);
         if (parsed.friendIds) setFriendIds(parsed.friendIds);
@@ -513,6 +539,31 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } catch {
       // Ignore malformed storage
     }
+
+    if (storedToken) {
+      void fetchSessionUserApi(storedToken).then((sessionUser) => {
+        if (!sessionUser) {
+          setAuthToken(null);
+          setIsSignedOut(true);
+          setIsAuthModalOpen(true);
+          return;
+        }
+        setCurrentUserId(sessionUser.userId);
+        setActiveCollegeId(sessionUser.collegeId);
+        setUsers((prev) =>
+          prev.map((u) =>
+            u.id === sessionUser.userId
+              ? {
+                  ...u,
+                  verificationStatus: sessionUser.verificationStatus as VerificationStatus,
+                  verified: sessionUser.verificationStatus === 'approved',
+                }
+              : u
+          )
+        );
+      });
+    }
+
     // Hydrate durable cloud store so all phones share registered members, messages & posts
     void fetchServerSync().then((sync) => {
       if (sync) {
@@ -536,7 +587,7 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [serverHydrated]);
 
   useEffect(() => {
-    const payload = {
+    const localPayload = {
       colleges,
       users,
       currentUserId,
@@ -565,14 +616,38 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       blockedUserIds,
     };
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(localPayload));
     } catch {
       // Ignore quota exceeded
     }
-    if (!serverHydrated) return;
+    if (!serverHydrated || isSignedOut || !authToken) return;
+    const sharedSnapshot = {
+      colleges,
+      users,
+      verifications,
+      connectedUserIds,
+      friendIds,
+      nearbyPresences,
+      posts,
+      stories,
+      learningHubs,
+      odRequests,
+      announcements,
+      hackathons,
+      hackathonEvents,
+      reminders,
+      quizzes,
+      threads,
+      messages,
+      opportunities,
+      safetyCheckIns,
+      auditLogs,
+      notifications,
+      blockedUserIds,
+    };
     localWriteLockUntilRef.current = Date.now() + 2500;
     const timer = setTimeout(() => {
-      void pushServerStateSnapshot(payload);
+      void pushServerStateSnapshot(sharedSnapshot);
     }, 350);
     return () => clearTimeout(timer);
   }, [
@@ -662,15 +737,6 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setIsSignedOut(true);
     setIsAuthModalOpen(true);
     showToast('Signed out securely');
-  };
-
-  const switchUser = (userId: string) => {
-    const target = users.find((u) => u.id === userId);
-    if (!target) return;
-    setCurrentUserId(target.id);
-    setActiveCollegeId(target.collegeId);
-    setIsSignedOut(false);
-    showToast(`Signed in as ${target.fullName} (${target.role.replace('_', ' ').toUpperCase()})`);
   };
 
   const loginSuccessApply: CampusContextValue['loginSuccessApply'] = (payload) => {
@@ -870,7 +936,13 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           : u
       )
     );
-    void reviewVerificationApi(sub.userId, status, reason, currentUser.role, currentUser.collegeId, authToken);
+    void reviewVerificationApi(sub.userId, status, reason, currentUser.role, currentUser.collegeId, authToken).then(
+      (res) => {
+        if (!res.ok && res.error) {
+          showToast(res.error);
+        }
+      }
+    );
     appendAudit(`VERIFICATION_${status.toUpperCase()}`, `${sub.fullName} (${sub.rollNumber})`);
     showToast(`Student ${sub.fullName} marked as ${status.replace('_', ' ')}`);
   };
@@ -1758,7 +1830,6 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         activeCollege,
         users,
         currentUser,
-        switchUser,
         loginSuccessApply,
         exportMyData,
         resetLocalWorkspace,
