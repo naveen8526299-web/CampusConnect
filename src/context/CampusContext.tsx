@@ -22,10 +22,12 @@ import {
   SEED_VERIFICATIONS,
 } from '../data/seedData';
 import {
-  fetchServerStateSnapshot,
+  type AuthUserSummary,
+  fetchServerSync,
   logInstitutionalAudit,
   pushServerStateSnapshot,
   reviewVerificationApi,
+  sendChatMessageApi,
 } from '../lib/api';
 import type {
   AcademicReminder,
@@ -387,26 +389,93 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
 
-  const applySharedSnapshot = (s: Record<string, any>) => {
-    if (Array.isArray(s.colleges)) setColleges(s.colleges);
-    if (Array.isArray(s.users)) setUsers(s.users);
-    if (Array.isArray(s.verifications)) setVerifications(s.verifications);
-    if (Array.isArray(s.posts)) setPosts(s.posts);
-    if (Array.isArray(s.stories)) setStories(s.stories);
-    if (Array.isArray(s.learningHubs)) setLearningHubs(s.learningHubs);
-    if (Array.isArray(s.odRequests)) setOdRequests(s.odRequests);
-    if (Array.isArray(s.announcements)) setAnnouncements(s.announcements);
-    if (Array.isArray(s.hackathons)) setHackathons(enrichHackathons(s.hackathons));
-    if (Array.isArray(s.hackathonEvents)) setHackathonEvents(enrichEvents(s.hackathonEvents));
-    if (Array.isArray(s.reminders)) setReminders(s.reminders);
-    if (Array.isArray(s.quizzes)) setQuizzes(s.quizzes);
-    if (Array.isArray(s.threads)) setThreads(mergeSeedThreads(s.threads));
-    if (Array.isArray(s.messages)) setMessages(mergeSeedMessages(s.messages));
-    if (Array.isArray(s.opportunities)) setOpportunities(s.opportunities);
-    if (Array.isArray(s.safetyCheckIns)) setSafetyCheckIns(s.safetyCheckIns);
-    if (Array.isArray(s.nearbyPresences)) setNearbyPresences(s.nearbyPresences);
-    if (Array.isArray(s.notifications)) setNotifications(s.notifications);
-    if (Array.isArray(s.auditLogs)) setAuditLogs(s.auditLogs);
+  const mergeRegisteredMembersIntoUsers = (
+    baseUsers: CampusUser[],
+    registeredMembers: AuthUserSummary[] = []
+  ): CampusUser[] => {
+    if (!registeredMembers || registeredMembers.length === 0) return baseUsers;
+    const byId = new Map(baseUsers.map((u) => [u.id, u]));
+    for (const acc of registeredMembers) {
+      if (!acc || !acc.userId) continue;
+      const existing = byId.get(acc.userId);
+      if (existing) {
+        byId.set(acc.userId, {
+          ...existing,
+          verificationStatus: (acc.verificationStatus as VerificationStatus) || existing.verificationStatus,
+          verified: acc.verificationStatus === 'approved' ? true : existing.verified,
+        });
+      } else {
+        byId.set(acc.userId, {
+          id: acc.userId,
+          collegeId: acc.collegeId || 'col-horizon',
+          role: (acc.role as CampusUser['role']) || 'student',
+          verificationStatus: (acc.verificationStatus as VerificationStatus) || 'pending_verification',
+          fullName: acc.fullName,
+          handle: acc.handle || acc.fullName.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 14),
+          avatarUrl:
+            'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=400&q=80',
+          coverGradient: 'from-fuchsia-600 via-violet-600 to-cyan-500',
+          department: acc.department || 'AI & DS',
+          degree: acc.degree || 'B.Tech',
+          academicYear: acc.academicYear || '1st Year',
+          section: acc.section || 'A',
+          rollNumber: acc.rollNumber || '',
+          bio: `${acc.degree || 'B.Tech'} ${acc.department || 'Campus'} member on CampusVerse.`,
+          skills: [acc.department || 'Coding', 'Collaboration'],
+          interests: ['Hackathons', 'Campus Community'],
+          internshipInterests: ['Software Engineering'],
+          certifications: [],
+          hackathonCount: 0,
+          projects: [],
+          openToHackathons: true,
+          verified: acc.verificationStatus === 'approved',
+          followersCount: 1,
+          followingCount: 1,
+          isOnline: true,
+          xp: 120,
+          coins: 40,
+          level: 1,
+          privacy: {
+            showEmail: false,
+            showPhone: false,
+            showLocation: true,
+            allowCrossCollegeConnect: true,
+            showProjectsPublicly: true,
+          },
+        });
+      }
+    }
+    return Array.from(byId.values());
+  };
+
+  const applySharedSnapshot = (s: Record<string, any> | null, registeredMembers: AuthUserSummary[] = []) => {
+    if (s) {
+      if (Array.isArray(s.colleges)) setColleges(s.colleges);
+      if (Array.isArray(s.users)) {
+        setUsers(mergeRegisteredMembersIntoUsers(s.users, registeredMembers));
+      } else if (registeredMembers.length > 0) {
+        setUsers((prev) => mergeRegisteredMembersIntoUsers(prev, registeredMembers));
+      }
+      if (Array.isArray(s.verifications)) setVerifications(s.verifications);
+      if (Array.isArray(s.posts)) setPosts(s.posts);
+      if (Array.isArray(s.stories)) setStories(s.stories);
+      if (Array.isArray(s.learningHubs)) setLearningHubs(s.learningHubs);
+      if (Array.isArray(s.odRequests)) setOdRequests(s.odRequests);
+      if (Array.isArray(s.announcements)) setAnnouncements(s.announcements);
+      if (Array.isArray(s.hackathons)) setHackathons(enrichHackathons(s.hackathons));
+      if (Array.isArray(s.hackathonEvents)) setHackathonEvents(enrichEvents(s.hackathonEvents));
+      if (Array.isArray(s.reminders)) setReminders(s.reminders);
+      if (Array.isArray(s.quizzes)) setQuizzes(s.quizzes);
+      if (Array.isArray(s.threads)) setThreads(mergeSeedThreads(s.threads));
+      if (Array.isArray(s.messages)) setMessages(mergeSeedMessages(s.messages));
+      if (Array.isArray(s.opportunities)) setOpportunities(s.opportunities);
+      if (Array.isArray(s.safetyCheckIns)) setSafetyCheckIns(s.safetyCheckIns);
+      if (Array.isArray(s.nearbyPresences)) setNearbyPresences(s.nearbyPresences);
+      if (Array.isArray(s.notifications)) setNotifications(s.notifications);
+      if (Array.isArray(s.auditLogs)) setAuditLogs(s.auditLogs);
+    } else if (registeredMembers.length > 0) {
+      setUsers((prev) => mergeRegisteredMembersIntoUsers(prev, registeredMembers));
+    }
   };
 
   useEffect(() => {
@@ -444,25 +513,25 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } catch {
       // Ignore malformed storage
     }
-    // Hydrate durable workspace snapshot from backend server so all phones share live state
-    void fetchServerStateSnapshot().then((snap) => {
-      if (snap && typeof snap === 'object') {
-        applySharedSnapshot(snap as Record<string, any>);
+    // Hydrate durable cloud store so all phones share registered members, messages & posts
+    void fetchServerSync().then((sync) => {
+      if (sync) {
+        applySharedSnapshot(sync.snapshot as Record<string, any> | null, sync.registeredMembers);
       }
       setServerHydrated(true);
     });
   }, []);
 
-  // Multi-mobile live cross-device sync (pulls remote updates from other students/admins every 5s)
+  // Multi-mobile live cross-device sync every 3.5s
   useEffect(() => {
     if (!serverHydrated) return;
     const interval = setInterval(() => {
       if (document.hidden || Date.now() < localWriteLockUntilRef.current) return;
-      void fetchServerStateSnapshot().then((snap) => {
-        if (!snap || typeof snap !== 'object' || Date.now() < localWriteLockUntilRef.current) return;
-        applySharedSnapshot(snap as Record<string, any>);
+      void fetchServerSync().then((sync) => {
+        if (!sync || Date.now() < localWriteLockUntilRef.current) return;
+        applySharedSnapshot(sync.snapshot as Record<string, any> | null, sync.registeredMembers);
       });
-    }, 5000);
+    }, 3500);
     return () => clearInterval(interval);
   }, [serverHydrated]);
 
@@ -1354,6 +1423,7 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setThreads((prev) =>
       prev.map((t) => (t.id === threadId ? { ...t, lastActivity: 'Just now', unreadCount: 0 } : t))
     );
+    void sendChatMessageApi(threadId, msg as unknown as Record<string, unknown>);
   };
 
   const reactToMessage = (messageId: string, emoji: string) => {

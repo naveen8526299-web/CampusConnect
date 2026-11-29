@@ -133,14 +133,42 @@ export async function askGeminiAssistant(params: {
   }
 }
 
-export async function fetchServerStateSnapshot(): Promise<Record<string, unknown> | null> {
+export interface ServerStateSyncResult {
+  snapshot: Record<string, unknown> | null;
+  registeredMembers: AuthUserSummary[];
+  storage?: string;
+}
+
+export async function fetchServerSync(): Promise<ServerStateSyncResult | null> {
   try {
-    const res = await fetch('/api/state');
+    const res = await fetch('/api/state', { cache: 'no-store' });
     if (!res.ok) return null;
     const data = await res.json();
-    return data?.snapshot || null;
+    return {
+      snapshot: data?.snapshot || null,
+      registeredMembers: Array.isArray(data?.registeredMembers) ? data.registeredMembers : [],
+      storage: data?.storage,
+    };
   } catch {
     return null;
+  }
+}
+
+export async function fetchServerStateSnapshot(): Promise<Record<string, unknown> | null> {
+  const sync = await fetchServerSync();
+  return sync?.snapshot || null;
+}
+
+export async function sendChatMessageApi(threadId: string, message: Record<string, unknown>): Promise<boolean> {
+  try {
+    const res = await fetch('/api/chat/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ threadId, message }),
+    });
+    return res.ok;
+  } catch {
+    return false;
   }
 }
 

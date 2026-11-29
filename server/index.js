@@ -6,6 +6,7 @@ import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { GoogleGenAI } from '@google/genai';
+import { get as getBlob, put as putBlob } from '@vercel/blob';
 
 dotenv.config();
 
@@ -168,19 +169,90 @@ function loadStore() {
   return initial;
 }
 
-function saveStore(store) {
+function saveStore(targetStore = store) {
   try {
     fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
     const tmp = `${DB_PATH}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(store, null, 2), 'utf8');
+    fs.writeFileSync(tmp, JSON.stringify(targetStore, null, 2), 'utf8');
     fs.renameSync(tmp, DB_PATH);
   } catch (err) {
     console.error('Failed to persist store:', err?.message || err);
   }
 }
 
+const BLOB_DB_KEY = 'campusverse/db.json';
+const hasVercelBlob = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+let lastBlobSyncAt = 0;
+
+function mergeArraysById(existing = [], incoming = []) {
+  const map = new Map();
+  for (const item of Array.isArray(existing) ? existing : []) {
+    if (item && item.id) map.set(item.id, item);
+  }
+  for (const item of Array.isArray(incoming) ? incoming : []) {
+    if (item && item.id) {
+      const prev = map.get(item.id);
+      if (prev && Array.isArray(prev.reactions) && Array.isArray(item.reactions)) {
+        const reactions = Array.from(new Set([...prev.reactions, ...item.reactions]));
+        map.set(item.id, { ...prev, ...item, reactions });
+      } else {
+        map.set(item.id, prev ? { ...prev, ...item } : item);
+      }
+    }
+  }
+  return Array.from(map.values());
+}
+
+async function syncStoreFromCloud(force = false) {
+  if (!hasVercelBlob()) return;
+  if (!force && Date.now() - lastBlobSyncAt < 1200) return;
+  try {
+    const result = await getBlob(BLOB_DB_KEY, { access: 'private', useCache: false });
+    if (result && result.statusCode === 200 && result.stream) {
+      const remote = await new Response(result.stream).json();
+      if (remote && remote.authUsers) {
+        store.authUsers = remote.authUsers;
+        store.verifications = remote.verifications || {};
+        store.auditTrail = Array.isArray(remote.auditTrail) ? remote.auditTrail : [];
+        store.pendingOtps = remote.pendingOtps || {};
+        store.workspaceSnapshot = remote.workspaceSnapshot || null;
+        saveStore(store);
+      }
+      lastBlobSyncAt = Date.now();
+      return;
+    }
+    // Seed initial store to private blob on very first access
+    await persistStore(store);
+  } catch (err) {
+    console.error('Blob sync read fallback:', err?.message || err);
+  }
+}
+
+async function persistStore(targetStore = store) {
+  saveStore(targetStore);
+  if (!hasVercelBlob()) return;
+  try {
+    await putBlob(BLOB_DB_KEY, JSON.stringify(targetStore), {
+      access: 'private',
+      addRandomSuffix: false,
+      allowOverwrite: true,
+      contentType: 'application/json',
+    });
+    lastBlobSyncAt = Date.now();
+  } catch (err) {
+    console.error('Blob persist error:', err?.message || err);
+  }
+}
+
 const store = loadStore();
+if (!store.pendingOtps) store.pendingOtps = {};
 const otpStore = new Map();
+
+// Keep serverless instances synchronized with Vercel Private Blob before handling /api requests
+app.use('/api', async (_req, _res, next) => {
+  await syncStoreFromCloud(false);
+  next();
+});
 
 function sanitizePublicAccount(acc) {
   return {
@@ -217,7 +289,7 @@ function recordAudit(collegeId, actorName, actorRole, action, targetResource) {
 // ============================================================================
 // Authentication & Verified Student Registration Endpoints
 // ============================================================================
-app.post('/api/auth/request-otp', (req, res) => {
+app.post('/api/auth/request-otp', async (req, res) => {
   const phone = normalizePhone(req.body?.phone);
   if (phone.length < 10) {
     return res.status(400).json({ error: 'Enter a valid 10-digit mobile number.' });
@@ -226,7 +298,11 @@ app.post('/api/auth/request-otp', (req, res) => {
     return res.status(429).json({ error: 'Too many OTP requests. Please wait a minute.' });
   }
   const code = String(Math.floor(100000 + Math.random() * 900000));
-  otpStore.set(phone, { code, expiresAt: Date.now() + 5 * 60_000 });
+  const otpPayload = { code, expiresAt: Date.now() + 5 * 60_000 };
+  otpStore.set(phone, otpPayload);
+  if (!store.pendingOtps) store.pendingOtps = {};
+  store.pendingOtps[phone] = otpPayload;
+  await persistStore(store);
   recordAudit('platform', `••••${phone.slice(-4)}`, 'guest', 'OTP_REQUESTED', 'Mobile OTP verification');
   return res.json({
     sent: true,
@@ -236,7 +312,8 @@ app.post('/api/auth/request-otp', (req, res) => {
   });
 });
 
-app.post('/api/auth/register', (req, res) => {
+app.post('/api/auth/register', async (req, res) => {
+  await syncStoreFromCloud(true);
   const {
     phone: rawPhone,
     otp,
@@ -266,7 +343,7 @@ app.post('/api/auth/register', (req, res) => {
     return res.status(400).json({ error: 'Selfie, ID front, and ID back uploads are required for verification.' });
   }
 
-  const storedOtp = otpStore.get(phone);
+  const storedOtp = otpStore.get(phone) || store.pendingOtps?.[phone];
   if (!storedOtp || storedOtp.expiresAt < Date.now() || storedOtp.code !== String(otp || '').trim()) {
     return res.status(401).json({ error: 'Invalid or expired OTP code. Request a fresh OTP.' });
   }
@@ -297,9 +374,10 @@ app.post('/api/auth/register', (req, res) => {
 
   store.authUsers[phone] = account;
   otpStore.delete(phone);
+  if (store.pendingOtps) delete store.pendingOtps[phone];
 
   // Store identity docs strictly inside private verification vault
-  store.verifications[userId] = {
+  const verEntry = {
     id: `ver-${Date.now()}`,
     userId,
     collegeId,
@@ -316,9 +394,60 @@ app.post('/api/auth/register', (req, res) => {
     status: 'pending_verification',
     submittedAt: new Date().toISOString(),
   };
+  store.verifications[userId] = verEntry;
 
-  saveStore(store);
+  // Keep shared workspace snapshot immediately in sync for all phones visiting the site
+  if (store.workspaceSnapshot && typeof store.workspaceSnapshot === 'object') {
+    const publicUserCard = {
+      id: userId,
+      collegeId,
+      role: 'student',
+      verificationStatus: 'pending_verification',
+      fullName: account.fullName,
+      handle: account.handle,
+      avatarUrl: selfieDataUrl,
+      coverGradient: 'from-fuchsia-600 via-violet-600 to-cyan-500',
+      department: account.department,
+      degree: account.degree,
+      academicYear: account.academicYear,
+      section: account.section,
+      rollNumber: account.rollNumber,
+      bio: `${account.degree} ${account.department} student verified on CampusVerse.`,
+      skills: ['Collaboration', account.department],
+      interests: ['Campus Community', 'Hackathons'],
+      internshipInterests: ['Software Engineering'],
+      certifications: [],
+      hackathonCount: 0,
+      projects: [],
+      openToHackathons: true,
+      verified: false,
+      followersCount: 1,
+      followingCount: 1,
+      isOnline: true,
+      xp: 120,
+      coins: 40,
+      level: 1,
+      privacy: {
+        showEmail: false,
+        showPhone: false,
+        showLocation: true,
+        allowCrossCollegeConnect: true,
+        showProjectsPublicly: true,
+      },
+    };
+    const existingUsers = Array.isArray(store.workspaceSnapshot.users) ? store.workspaceSnapshot.users : [];
+    const existingVerifs = Array.isArray(store.workspaceSnapshot.verifications)
+      ? store.workspaceSnapshot.verifications
+      : [];
+    store.workspaceSnapshot = {
+      ...store.workspaceSnapshot,
+      users: mergeArraysById(existingUsers, [publicUserCard]),
+      verifications: mergeArraysById(existingVerifs, [verEntry]),
+    };
+  }
+
   recordAudit(collegeId, account.fullName, 'student', 'SUBMITTED_ID_VERIFICATION', `${account.department} • ${account.rollNumber}`);
+  await persistStore(store);
 
   const token = signSessionToken({ userId, phone, role: 'student', collegeId });
   return res.status(201).json({
@@ -327,7 +456,8 @@ app.post('/api/auth/register', (req, res) => {
   });
 });
 
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', async (req, res) => {
+  await syncStoreFromCloud(true);
   const phone = normalizePhone(req.body?.phone);
   const password = String(req.body?.password || '');
   const otp = String(req.body?.otp || '').trim();
@@ -339,15 +469,17 @@ app.post('/api/auth/login', (req, res) => {
   const account = store.authUsers[phone];
   if (!account || !verifyPassword(password, account.passwordHash)) {
     recordAudit('platform', phone ? `••••${phone.slice(-4)}` : 'unknown', 'guest', 'LOGIN_FAILED', 'Invalid mobile or password');
+    await persistStore(store);
     return res.status(401).json({ error: 'Invalid mobile number or password.' });
   }
 
   if (otp) {
-    const storedOtp = otpStore.get(phone);
+    const storedOtp = otpStore.get(phone) || store.pendingOtps?.[phone];
     if (!storedOtp || storedOtp.expiresAt < Date.now() || storedOtp.code !== otp) {
       return res.status(401).json({ error: 'Invalid or expired OTP verification code.' });
     }
     otpStore.delete(phone);
+    if (store.pendingOtps) delete store.pendingOtps[phone];
   }
 
   const token = signSessionToken({
@@ -358,6 +490,7 @@ app.post('/api/auth/login', (req, res) => {
   });
 
   recordAudit(account.collegeId, account.fullName, account.role, 'AUTH_LOGIN_SUCCESS', 'Signed session issued');
+  await persistStore(store);
   return res.json({ token, user: sanitizePublicAccount(account) });
 });
 
@@ -371,7 +504,8 @@ app.get('/api/auth/session', (req, res) => {
   return res.json({ user: sanitizePublicAccount(account) });
 });
 
-app.post('/api/admin/verifications/:userId/review', (req, res) => {
+app.post('/api/admin/verifications/:userId/review', async (req, res) => {
+  await syncStoreFromCloud(true);
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
   const session = verifySessionToken(token);
@@ -402,7 +536,18 @@ app.post('/api/admin/verifications/:userId/review', (req, res) => {
       acc.verificationStatus = status;
     }
   }
-  saveStore(store);
+  if (store.workspaceSnapshot && typeof store.workspaceSnapshot === 'object') {
+    if (Array.isArray(store.workspaceSnapshot.verifications)) {
+      store.workspaceSnapshot.verifications = store.workspaceSnapshot.verifications.map((v) =>
+        v.userId === userId ? { ...v, status, rejectionReason: vaultItem?.rejectionReason } : v
+      );
+    }
+    if (Array.isArray(store.workspaceSnapshot.users)) {
+      store.workspaceSnapshot.users = store.workspaceSnapshot.users.map((u) =>
+        u.id === userId ? { ...u, verificationStatus: status, verified: status === 'approved' } : u
+      );
+    }
+  }
 
   recordAudit(
     actorCollegeId || 'col-horizon',
@@ -411,6 +556,7 @@ app.post('/api/admin/verifications/:userId/review', (req, res) => {
     `VERIFICATION_${status.toUpperCase()}`,
     `Student ${userId}`
   );
+  await persistStore(store);
 
   return res.json({ ok: true, userId, status });
 });
@@ -509,6 +655,7 @@ app.get('/api/health', (_req, res) => {
   res.json({
     status: 'ok',
     service: 'CampusVerse Secure API',
+    storage: hasVercelBlob() ? 'vercel-private-blob' : 'local-json-file',
     geminiConfigured: Boolean(aiClient),
     model: 'gemini-4-hydrogen',
     authUsersCount: Object.keys(store.authUsers).length,
@@ -579,27 +726,95 @@ app.get('/api/audit', (_req, res) => {
   res.json(store.auditTrail);
 });
 
-// Durable Full-Website State Sync (persisted in server/data/db.json)
-app.get('/api/state', (_req, res) => {
-  res.json({
+// Atomic multi-mobile chat message endpoint (prevents message drops across concurrent phones)
+app.post('/api/chat/messages', async (req, res) => {
+  await syncStoreFromCloud(true);
+  const { threadId, message, senderId, body, needType, attachment } = req.body || {};
+  const tId = threadId || message?.threadId;
+  if (!tId) return res.status(400).json({ error: 'threadId is required.' });
+
+  const finalMsg =
+    message && message.id
+      ? message
+      : {
+          id: `msg-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          threadId: tId,
+          senderId: senderId || 'usr-aarav',
+          body: String(body || '').trim(),
+          needType: needType || 'general',
+          attachment,
+          createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        };
+
+  if (!finalMsg.body && !finalMsg.attachment) {
+    return res.status(400).json({ error: 'Message body or attachment required.' });
+  }
+
+  if (!store.workspaceSnapshot || typeof store.workspaceSnapshot !== 'object') {
+    store.workspaceSnapshot = {};
+  }
+  const existingMsgs = Array.isArray(store.workspaceSnapshot.messages) ? store.workspaceSnapshot.messages : [];
+  store.workspaceSnapshot.messages = mergeArraysById(existingMsgs, [finalMsg]);
+
+  if (Array.isArray(store.workspaceSnapshot.threads)) {
+    store.workspaceSnapshot.threads = store.workspaceSnapshot.threads.map((t) =>
+      t.id === tId ? { ...t, lastActivity: 'Just now' } : t
+    );
+  }
+
+  await persistStore(store);
+  return res.status(201).json({ ok: true, message: finalMsg, savedAt: new Date().toISOString() });
+});
+
+// Durable Full-Website State Sync (persisted to Vercel Private Blob + local JSON)
+app.get('/api/state', async (_req, res) => {
+  await syncStoreFromCloud(true);
+  return res.json({
     snapshot: store.workspaceSnapshot || null,
+    registeredMembers: Object.values(store.authUsers).map(sanitizePublicAccount),
     verificationsCount: Object.keys(store.verifications || {}).length,
     auditCount: (store.auditTrail || []).length,
+    storage: hasVercelBlob() ? 'vercel-private-blob' : 'local-json-file',
   });
 });
 
-app.put('/api/state', (req, res) => {
+app.put('/api/state', async (req, res) => {
   const { snapshot } = req.body || {};
   if (!snapshot || typeof snapshot !== 'object') {
     return res.status(400).json({ error: 'Invalid state snapshot payload.' });
   }
-  store.workspaceSnapshot = snapshot;
-  saveStore(store);
-  return res.json({ ok: true, savedAt: new Date().toISOString() });
+  await syncStoreFromCloud(true);
+
+  const prev = store.workspaceSnapshot && typeof store.workspaceSnapshot === 'object' ? store.workspaceSnapshot : {};
+  // Exclude per-device auth credentials/selection from shared multi-device workspace snapshot
+  const {
+    currentUserId: _cid,
+    activeCollegeId: _acid,
+    authToken: _tok,
+    isSignedOut: _so,
+    ...sharedIncoming
+  } = snapshot;
+
+  store.workspaceSnapshot = {
+    ...prev,
+    ...sharedIncoming,
+    users: mergeArraysById(prev.users, sharedIncoming.users),
+    verifications: mergeArraysById(prev.verifications, sharedIncoming.verifications),
+    threads: mergeArraysById(prev.threads, sharedIncoming.threads),
+    messages: mergeArraysById(prev.messages, sharedIncoming.messages),
+  };
+
+  await persistStore(store);
+  return res.json({
+    ok: true,
+    savedAt: new Date().toISOString(),
+    storage: hasVercelBlob() ? 'vercel-private-blob' : 'local-json-file',
+  });
 });
 
 // Admin Overview Endpoint (Tenant-Isolated Student Directory & Private Verifications)
-app.get('/api/admin/overview', (req, res) => {
+app.get('/api/admin/overview', async (req, res) => {
+  await syncStoreFromCloud(true);
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
   const session = verifySessionToken(token);

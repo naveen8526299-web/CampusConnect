@@ -173,6 +173,19 @@ describe('Auth, Tenant Isolation & AI API Integration', () => {
     assert.equal(getRes.status, 200);
     const stateData = await getRes.json();
     assert.equal(stateData.snapshot?.testFlag, 'persisted-v1');
+    assert.ok(Array.isArray(stateData.registeredMembers));
+    assert.ok(stateData.registeredMembers.some((m) => m.fullName === 'Test Student'));
+    assert.ok(stateData.registeredMembers.every((m) => m.passwordHash === undefined));
+
+    const msgRes = await fetch(`${baseUrl}/api/chat/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ threadId: 'th-1', senderId: 'usr-aarav', body: 'Hello from Phone A!' }),
+    });
+    assert.equal(msgRes.status, 201);
+
+    const afterMsgState = await (await fetch(`${baseUrl}/api/state`)).json();
+    assert.ok(afterMsgState.snapshot?.messages?.some((m) => m.body === 'Hello from Phone A!'));
 
     const forbiddenAdmin = await fetch(`${baseUrl}/api/admin/overview?role=student&collegeId=col-horizon`);
     assert.equal(forbiddenAdmin.status, 403);
