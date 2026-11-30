@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Heart, Send, X } from 'lucide-react';
 import { useCampus } from '../../context/CampusContext';
@@ -19,6 +19,7 @@ export const StoryViewerModal: React.FC = () => {
   } = useCampus();
 
   const [replyText, setReplyText] = useState('');
+  const replyDraftRef = useRef('');
   const [progress, setProgress] = useState(0);
 
   const currentIndex = stories.findIndex((s) => s.id === viewingStoryId);
@@ -27,10 +28,15 @@ export const StoryViewerModal: React.FC = () => {
   const college = activeStory ? colleges.find((c) => c.id === activeStory.collegeId) : null;
 
   useEffect(() => {
+    replyDraftRef.current = replyText;
+  }, [replyText]);
+
+  useEffect(() => {
     if (!activeStory) return;
     markStorySeen(activeStory.id);
     setProgress(0);
     const interval = setInterval(() => {
+      if (replyDraftRef.current.trim()) return;
       setProgress((prev) => {
         if (prev >= 100) {
           if (currentIndex < stories.length - 1) {

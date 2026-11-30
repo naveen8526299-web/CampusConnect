@@ -79,6 +79,9 @@ export const AuthModal: React.FC = () => {
   const [regOtpHint, setRegOtpHint] = useState<string | null>(initialDraft.regOtpHint || null);
   const [regPassword, setRegPassword] = useState('');
   const [fullName, setFullName] = useState(initialDraft.fullName || '');
+  const [needsDraftPassword, setNeedsDraftPassword] = useState(
+    Boolean(initialDraft.tab === 'signup' && initialDraft.regStep === 3)
+  );
   const [handle, setHandle] = useState(initialDraft.handle || '');
   const [collegeId, setCollegeId] = useState(initialDraft.collegeId || colleges[0]?.id || 'col-rathinam');
   const [department, setDepartment] = useState(initialDraft.department || 'CSE');
@@ -214,6 +217,7 @@ export const AuthModal: React.FC = () => {
         setErrorMsg('Password must be at least 6 characters.');
         return;
       }
+      setNeedsDraftPassword(false);
       setRegStep(2);
       return;
     }
@@ -224,6 +228,12 @@ export const AuthModal: React.FC = () => {
         return;
       }
       setRegStep(3);
+      return;
+    }
+
+    if (!regPassword || regPassword.length < 6) {
+      setNeedsDraftPassword(true);
+      setErrorMsg('Please enter a password of at least 6 characters.');
       return;
     }
 
@@ -625,13 +635,14 @@ export const AuthModal: React.FC = () => {
                   shown on public profiles and only visible to your authorized College Administrator.
                 </div>
 
-                {!regPassword && (
+                {needsDraftPassword && (
                   <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
                     <label className="mb-1 block font-semibold">
                       Session restored — confirm your password before submitting:
                     </label>
                     <input
                       required
+                      minLength={6}
                       type="password"
                       value={regPassword}
                       onChange={(e) => setRegPassword(e.target.value)}

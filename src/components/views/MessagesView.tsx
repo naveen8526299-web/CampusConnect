@@ -218,7 +218,7 @@ export const MessagesView: React.FC = () => {
   };
 
   return (
-    <div className="mx-auto grid h-[calc(100vh-8rem)] max-w-6xl grid-cols-1 overflow-hidden rounded-3xl border border-white/10 glass-3d md:grid-cols-12">
+    <div className="mx-auto grid h-[calc(100dvh-11rem)] max-w-6xl grid-cols-1 overflow-hidden rounded-3xl border border-white/10 glass-3d md:h-[calc(100vh-7.5rem)] md:grid-cols-12">
       {/* Threads List & Room Categories */}
       <div
         className={`${
