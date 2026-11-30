@@ -23,6 +23,8 @@ import {
 } from '../data/seedData';
 import {
   type AuthUserSummary,
+  createChatThreadApi,
+  fetchAdminOverviewApi,
   fetchServerSync,
   fetchSessionUserApi,
   logInstitutionalAudit,
@@ -222,7 +224,7 @@ interface CampusContextValue {
   reactToMessage: (messageId: string, emoji: string) => void;
   togglePinMessage: (messageId: string) => void;
   toggleMuteThread: (threadId: string) => void;
-  openDirectChatWithUser: (userId: string) => void;
+  openDirectChatWithUser: (userId: string, initialMessage?: string) => void;
   createGroupDiscussion: (input: {
     title: string;
     type: MessageThread['type'];
@@ -250,6 +252,8 @@ interface CampusContextValue {
   updateMyPrivacy: (updates: Partial<PrivacySettings>) => void;
   updateMyProfile: (updates: Partial<CampusUser>) => void;
   auditLogs: AuditLogEntry[];
+  cloudStatus: { storage: string; cloudPersistent: boolean; blobSuspended: boolean };
+  syncAdminOverview: () => Promise<void>;
   toastMessage: string | null;
   showToast: (msg: string) => void;
   viewingStoryId: string | null;
@@ -263,6 +267,7 @@ interface CampusContextValue {
 const CampusContext = createContext<CampusContextValue | null>(null);
 
 const STORAGE_KEY = 'campusverse_state_v5';
+const SESSION_KEY = 'campusverse_session_v1';
 
 const TAB_TO_PATH: Record<NavTab, string> = {
   feed: '/feed',
@@ -381,8 +386,16 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(SEED_AUDIT_LOGS);
   const [notifications, setNotifications] = useState<AppNotification[]>(SEED_NOTIFICATIONS);
   const [blockedUserIds, setBlockedUserIds] = useState<string[]>([]);
+  const [deletedPostIds, setDeletedPostIds] = useState<string[]>([]);
+  const [cloudStatus, setCloudStatus] = useState<{
+    storage: string;
+    cloudPersistent: boolean;
+    blobSuspended: boolean;
+  }>({ storage: 'checking', cloudPersistent: true, blobSuspended: false });
   const [serverHydrated, setServerHydrated] = useState<boolean>(false);
   const localWriteLockUntilRef = useRef<number>(0);
+  const lastServerVersionRef = useRef<number | null>(null);
+  const skipNextCloudPushRef = useRef<boolean>(false);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [viewingStoryId, setViewingStoryId] = useState<string | null>(null);
@@ -464,7 +477,59 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return Array.from(byId.values());
   };
 
+  const mergeVerificationSummaries = (
+    existing: VerificationSubmission[],
+    incoming: VerificationSubmission[]
+  ): VerificationSubmission[] => {
+    const byUser = new Map<string, VerificationSubmission>();
+    for (const v of existing) {
+      if (v && v.userId) byUser.set(v.userId, v);
+    }
+    for (const inc of incoming) {
+      if (!inc || !inc.userId) continue;
+      const prev = byUser.get(inc.userId);
+      byUser.set(
+        inc.userId,
+        prev
+          ? {
+              ...prev,
+              ...inc,
+              selfieDataUrl: inc.selfieDataUrl || prev.selfieDataUrl || '',
+              idFrontDataUrl: inc.idFrontDataUrl || prev.idFrontDataUrl || '',
+              idBackDataUrl: inc.idBackDataUrl || prev.idBackDataUrl || '',
+            }
+          : inc
+      );
+    }
+    return Array.from(byUser.values());
+  };
+
+  const stripHeavyDocData = (list: VerificationSubmission[]): VerificationSubmission[] =>
+    list.map((v) => ({
+      ...v,
+      selfieDataUrl: '',
+      idFrontDataUrl: '',
+      idBackDataUrl: '',
+    }));
+
+  const saveLightweightSession = (
+    token: string | null,
+    uId: string,
+    cId: string,
+    signedOut: boolean
+  ) => {
+    try {
+      localStorage.setItem(
+        SESSION_KEY,
+        JSON.stringify({ authToken: token, currentUserId: uId, activeCollegeId: cId, isSignedOut: signedOut })
+      );
+    } catch {
+      // Ignore storage error
+    }
+  };
+
   const applySharedSnapshot = (s: Record<string, any> | null, registeredMembers: AuthUserSummary[] = []) => {
+    skipNextCloudPushRef.current = true;
     if (s) {
       if (Array.isArray(s.colleges)) setColleges(mergeCollegesById(s.colleges));
       if (Array.isArray(s.users)) {
@@ -472,7 +537,9 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       } else if (registeredMembers.length > 0) {
         setUsers((prev) => mergeRegisteredMembersIntoUsers(prev, registeredMembers));
       }
-      if (Array.isArray(s.verifications)) setVerifications(s.verifications);
+      if (Array.isArray(s.verifications)) {
+        setVerifications((prev) => mergeVerificationSummaries(prev, s.verifications));
+      }
       if (Array.isArray(s.posts)) setPosts(s.posts);
       if (Array.isArray(s.stories)) setStories(s.stories);
       if (Array.isArray(s.learningHubs)) setLearningHubs(s.learningHubs);
@@ -494,27 +561,39 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   };
 
+  const syncAdminOverview = async () => {
+    if (!authToken) return;
+    const overview = await fetchAdminOverviewApi(authToken);
+    if (!overview) return;
+    skipNextCloudPushRef.current = true;
+    setCloudStatus({
+      storage: overview.storage || cloudStatus.storage,
+      cloudPersistent: overview.cloudPersistent ?? cloudStatus.cloudPersistent,
+      blobSuspended: Boolean(overview.blobSuspended),
+    });
+    if (Array.isArray(overview.accounts)) {
+      setUsers((prev) => mergeRegisteredMembersIntoUsers(prev, overview.accounts));
+    }
+    if (Array.isArray(overview.verifications)) {
+      const serverVerifs = overview.verifications as unknown as VerificationSubmission[];
+      setVerifications((prev) => mergeVerificationSummaries(prev, serverVerifs));
+    }
+  };
+
   useEffect(() => {
     let storedToken: string | null = null;
+    skipNextCloudPushRef.current = true;
+
     try {
+      // Load lightweight session token first (immune to image storage quota limits)
+      const sessionRaw = localStorage.getItem(SESSION_KEY);
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
+      const parsed = saved ? JSON.parse(saved) : null;
+      const sessParsed = sessionRaw ? JSON.parse(sessionRaw) : null;
+
+      if (parsed) {
         if (parsed.colleges) setColleges(mergeCollegesById(parsed.colleges));
         if (parsed.users) setUsers(mergeUsersWithSeed(parsed.users));
-        const hasValidLocalSession = Boolean(parsed.authToken && parsed.isSignedOut !== true);
-        if (hasValidLocalSession) {
-          storedToken = parsed.authToken;
-          setAuthToken(parsed.authToken);
-          setIsSignedOut(false);
-          setIsAuthModalOpen(false);
-          if (parsed.currentUserId) setCurrentUserId(parsed.currentUserId);
-          if (parsed.activeCollegeId) setActiveCollegeId(parsed.activeCollegeId);
-        } else {
-          setAuthToken(null);
-          setIsSignedOut(true);
-          setIsAuthModalOpen(true);
-        }
         if (parsed.verifications) setVerifications(parsed.verifications);
         if (parsed.connectedUserIds) setConnectedUserIds(parsed.connectedUserIds);
         if (parsed.friendIds) setFriendIds(parsed.friendIds);
@@ -535,6 +614,22 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (parsed.auditLogs) setAuditLogs(parsed.auditLogs);
         if (parsed.notifications) setNotifications(parsed.notifications);
         if (parsed.blockedUserIds) setBlockedUserIds(parsed.blockedUserIds);
+        if (parsed.deletedPostIds) setDeletedPostIds(parsed.deletedPostIds);
+      }
+
+      const tokenSource = sessParsed?.authToken ? sessParsed : parsed;
+      const hasValidLocalSession = Boolean(tokenSource?.authToken && tokenSource?.isSignedOut !== true);
+      if (hasValidLocalSession) {
+        storedToken = tokenSource.authToken;
+        setAuthToken(tokenSource.authToken);
+        setIsSignedOut(false);
+        setIsAuthModalOpen(false);
+        if (tokenSource.currentUserId) setCurrentUserId(tokenSource.currentUserId);
+        if (tokenSource.activeCollegeId) setActiveCollegeId(tokenSource.activeCollegeId);
+      } else {
+        setAuthToken(null);
+        setIsSignedOut(true);
+        setIsAuthModalOpen(true);
       }
     } catch {
       // Ignore malformed storage
@@ -546,10 +641,12 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setAuthToken(null);
           setIsSignedOut(true);
           setIsAuthModalOpen(true);
+          saveLightweightSession(null, 'usr-aarav', 'col-rathinam', true);
           return;
         }
         setCurrentUserId(sessionUser.userId);
         setActiveCollegeId(sessionUser.collegeId);
+        saveLightweightSession(storedToken, sessionUser.userId, sessionUser.collegeId, false);
         setUsers((prev) =>
           prev.map((u) =>
             u.id === sessionUser.userId
@@ -564,37 +661,54 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
     }
 
-    // Hydrate durable cloud store so all phones share registered members, messages & posts
+    // Hydrate durable store so all phones share registered members, messages, stories & posts
     void fetchServerSync().then((sync) => {
       if (sync) {
-        applySharedSnapshot(sync.snapshot as Record<string, any> | null, sync.registeredMembers);
+        if (typeof sync.version === 'number') lastServerVersionRef.current = sync.version;
+        setCloudStatus({
+          storage: sync.storage || 'local-json-file',
+          cloudPersistent: sync.cloudPersistent !== false,
+          blobSuspended: Boolean(sync.blobSuspended),
+        });
+        if (!sync.unchanged) {
+          applySharedSnapshot(sync.snapshot as Record<string, any> | null, sync.registeredMembers);
+        }
       }
       setServerHydrated(true);
     });
   }, []);
 
-  // Multi-mobile live cross-device sync every 3.5s
+  // Multi-mobile live cross-device sync (delta version check avoids zero-change re-renders!)
   useEffect(() => {
     if (!serverHydrated) return;
+    const pollIntervalMs = location.pathname === '/messages' ? 4500 : 12000;
     const interval = setInterval(() => {
       if (document.hidden || Date.now() < localWriteLockUntilRef.current) return;
-      void fetchServerSync().then((sync) => {
+      void fetchServerSync(lastServerVersionRef.current).then((sync) => {
         if (!sync || Date.now() < localWriteLockUntilRef.current) return;
+        if (typeof sync.version === 'number') lastServerVersionRef.current = sync.version;
+        if (sync.unchanged) return;
+        setCloudStatus({
+          storage: sync.storage || 'local-json-file',
+          cloudPersistent: sync.cloudPersistent !== false,
+          blobSuspended: Boolean(sync.blobSuspended),
+        });
         applySharedSnapshot(sync.snapshot as Record<string, any> | null, sync.registeredMembers);
       });
-    }, 3500);
+    }, pollIntervalMs);
     return () => clearInterval(interval);
-  }, [serverHydrated]);
+  }, [serverHydrated, location.pathname]);
 
   useEffect(() => {
+    saveLightweightSession(authToken, currentUserId, activeCollegeId, isSignedOut);
+  }, [authToken, currentUserId, activeCollegeId, isSignedOut]);
+
+  useEffect(() => {
+    const compactVerifs = stripHeavyDocData(verifications);
     const localPayload = {
       colleges,
       users,
-      currentUserId,
-      activeCollegeId,
-      authToken,
-      isSignedOut,
-      verifications,
+      verifications: compactVerifs,
       connectedUserIds,
       friendIds,
       nearbyPresences,
@@ -614,17 +728,24 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       auditLogs,
       notifications,
       blockedUserIds,
+      deletedPostIds,
     };
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(localPayload));
     } catch {
-      // Ignore quota exceeded
+      // Ignore quota exceeded on secondary cache; SESSION_KEY stays tiny and intact
+    }
+
+    if (skipNextCloudPushRef.current) {
+      skipNextCloudPushRef.current = false;
+      return;
     }
     if (!serverHydrated || isSignedOut || !authToken) return;
+
     const sharedSnapshot = {
       colleges,
       users,
-      verifications,
+      verifications: compactVerifs,
       connectedUserIds,
       friendIds,
       nearbyPresences,
@@ -644,6 +765,7 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       auditLogs,
       notifications,
       blockedUserIds,
+      deletedPostIds,
     };
     localWriteLockUntilRef.current = Date.now() + 2500;
     const timer = setTimeout(() => {
@@ -654,8 +776,6 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     serverHydrated,
     colleges,
     users,
-    currentUserId,
-    activeCollegeId,
     authToken,
     isSignedOut,
     verifications,
@@ -678,6 +798,7 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     auditLogs,
     notifications,
     blockedUserIds,
+    deletedPostIds,
   ]);
 
   const showToast = (msg: string) => {
@@ -823,6 +944,12 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const resetLocalWorkspace = () => {
     localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(SESSION_KEY);
+    try {
+      sessionStorage.clear();
+    } catch {
+      // Ignore
+    }
     window.location.href = '/feed';
   };
 
@@ -1044,6 +1171,7 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const deletePost = (postId: string) => {
+    setDeletedPostIds((prev) => Array.from(new Set([...prev, postId])).slice(-200));
     setPosts((prev) => prev.filter((p) => p.id !== postId));
     appendAudit('DELETED_POST', `Post ${postId} removed`);
     showToast('Post removed');
@@ -1522,28 +1650,32 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     showToast('Updated thread mute settings');
   };
 
-  const openDirectChatWithUser = (userId: string) => {
+  const openDirectChatWithUser = (userId: string, initialMessage?: string) => {
     const target = users.find((u) => u.id === userId);
     if (!target) return;
     const existing = threads.find(
       (t) => t.type === 'direct' && t.participantIds.includes(currentUser.id) && t.participantIds.includes(userId)
     );
+    let targetThreadId = existing?.id;
     if (existing) {
       setActiveThreadId(existing.id);
     } else {
       const newId = `th-${Date.now()}`;
-      setThreads((prev) => [
-        {
-          id: newId,
-          type: 'direct',
-          title: target.fullName,
-          participantIds: [currentUser.id, userId],
-          unreadCount: 0,
-          lastActivity: 'New chat',
-        },
-        ...prev,
-      ]);
+      targetThreadId = newId;
+      const newThread: MessageThread = {
+        id: newId,
+        type: 'direct',
+        title: target.fullName,
+        participantIds: [currentUser.id, userId],
+        unreadCount: 0,
+        lastActivity: initialMessage ? 'Just now' : 'New chat',
+      };
+      setThreads((prev) => [newThread, ...prev]);
       setActiveThreadId(newId);
+      void createChatThreadApi(newThread as unknown as Record<string, unknown>);
+    }
+    if (initialMessage?.trim() && targetThreadId) {
+      sendMessage(targetThreadId, initialMessage.trim());
     }
     setActiveTab('messages');
   };
@@ -1551,33 +1683,31 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const createGroupDiscussion: CampusContextValue['createGroupDiscussion'] = (input) => {
     const newId = `th-grp-${Date.now()}`;
     const members = Array.from(new Set([currentUser.id, ...input.participantIds]));
-    setThreads((prev) => [
-      {
-        id: newId,
-        type: input.type,
-        title: input.title,
-        participantIds: members,
-        needsTags: input.needsTags,
-        hubId: input.hubId,
-        hackathonName: input.hackathonName,
-        teamId: input.teamId,
-        unreadCount: 0,
-        lastActivity: 'Just now',
-      },
-      ...prev,
-    ]);
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `msg-init-${Date.now()}`,
-        threadId: newId,
-        senderId: currentUser.id,
-        needType: 'general',
-        body: `Started ${input.title} (${members.length} members). Share what you need, resources, or ideas here!`,
-        createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      },
-    ]);
+    const newThread: MessageThread = {
+      id: newId,
+      type: input.type,
+      title: input.title,
+      participantIds: members,
+      needsTags: input.needsTags,
+      hubId: input.hubId,
+      hackathonName: input.hackathonName,
+      teamId: input.teamId,
+      unreadCount: 0,
+      lastActivity: 'Just now',
+    };
+    const introMsg: DirectMessage = {
+      id: `msg-init-${Date.now()}`,
+      threadId: newId,
+      senderId: currentUser.id,
+      needType: 'general',
+      body: `Started ${input.title} (${members.length} members). Share what you need, resources, or ideas here!`,
+      createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    };
+    setThreads((prev) => [newThread, ...prev]);
+    setMessages((prev) => [...prev, introMsg]);
     setActiveThreadId(newId);
+    void createChatThreadApi(newThread as unknown as Record<string, unknown>);
+    void sendChatMessageApi(newId, introMsg as unknown as Record<string, unknown>);
     showToast(`Created "${input.title}"`);
     return newId;
   };
@@ -1911,6 +2041,8 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         updateMyPrivacy,
         updateMyProfile,
         auditLogs,
+        cloudStatus,
+        syncAdminOverview,
         toastMessage,
         showToast,
         viewingStoryId,

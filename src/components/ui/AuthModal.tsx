@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Building2,
   Camera,
+  CheckCircle2,
   CreditCard,
   KeyRound,
   Lock,
@@ -15,6 +16,37 @@ import { useCampus } from '../../context/CampusContext';
 import { loginWithPhoneApi, registerVerifiedStudentApi, requestOtpApi } from '../../lib/api';
 import { compressImageFile } from '../../lib/imageUtils';
 
+const AUTH_DRAFT_KEY = 'campusverse_auth_draft_v1';
+
+interface RegistrationDraft {
+  tab?: 'login' | 'signup';
+  regStep?: 1 | 2 | 3;
+  regPhone?: string;
+  regOtp?: string;
+  regOtpHint?: string | null;
+  fullName?: string;
+  handle?: string;
+  collegeId?: string;
+  department?: string;
+  degree?: string;
+  academicYear?: string;
+  section?: string;
+  rollNumber?: string;
+  skillsRaw?: string;
+  selfieDataUrl?: string;
+  idFrontDataUrl?: string;
+  idBackDataUrl?: string;
+}
+
+function readAuthDraft(): RegistrationDraft {
+  try {
+    const raw = sessionStorage.getItem(AUTH_DRAFT_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
 export const AuthModal: React.FC = () => {
   const {
     isAuthModalOpen,
@@ -26,9 +58,12 @@ export const AuthModal: React.FC = () => {
     showToast,
   } = useCampus();
 
-  const [tab, setTab] = useState<'login' | 'signup'>('login');
+  const initialDraft = readAuthDraft();
+  const [tab, setTab] = useState<'login' | 'signup'>(initialDraft.tab || 'login');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [otpBusy, setOtpBusy] = useState(false);
+  const [uploadingDocKey, setUploadingDocKey] = useState<string | null>(null);
 
   // Login state (no pre-filled passwords in production)
   const [loginPhone, setLoginPhone] = useState('');
@@ -37,42 +72,95 @@ export const AuthModal: React.FC = () => {
   const [loginOtp, setLoginOtp] = useState('');
   const [demoOtpHint, setDemoOtpHint] = useState<string | null>(null);
 
-  // Verified Registration state
-  const [regStep, setRegStep] = useState<1 | 2 | 3>(1);
-  const [regPhone, setRegPhone] = useState('');
-  const [regOtp, setRegOtp] = useState('');
-  const [regOtpHint, setRegOtpHint] = useState<string | null>(null);
+  // Verified Registration state (restored from sessionStorage if mobile camera reloads tab)
+  const [regStep, setRegStep] = useState<1 | 2 | 3>(initialDraft.regStep || 1);
+  const [regPhone, setRegPhone] = useState(initialDraft.regPhone || '');
+  const [regOtp, setRegOtp] = useState(initialDraft.regOtp || '');
+  const [regOtpHint, setRegOtpHint] = useState<string | null>(initialDraft.regOtpHint || null);
   const [regPassword, setRegPassword] = useState('');
-  const [fullName, setFullName] = useState('');
-  const [handle, setHandle] = useState('');
-  const [collegeId, setCollegeId] = useState(colleges[0]?.id || 'col-rathinam');
-  const [department, setDepartment] = useState('CSE');
-  const [degree, setDegree] = useState('B.Tech');
-  const [academicYear, setAcademicYear] = useState('2nd Year');
-  const [section, setSection] = useState('A');
-  const [rollNumber, setRollNumber] = useState('');
-  const [skillsRaw, setSkillsRaw] = useState('React, Python, AI');
-  const [selfieDataUrl, setSelfieDataUrl] = useState('');
-  const [idFrontDataUrl, setIdFrontDataUrl] = useState('');
-  const [idBackDataUrl, setIdBackDataUrl] = useState('');
+  const [fullName, setFullName] = useState(initialDraft.fullName || '');
+  const [handle, setHandle] = useState(initialDraft.handle || '');
+  const [collegeId, setCollegeId] = useState(initialDraft.collegeId || colleges[0]?.id || 'col-rathinam');
+  const [department, setDepartment] = useState(initialDraft.department || 'CSE');
+  const [degree, setDegree] = useState(initialDraft.degree || 'B.Tech');
+  const [academicYear, setAcademicYear] = useState(initialDraft.academicYear || '2nd Year');
+  const [section, setSection] = useState(initialDraft.section || 'A');
+  const [rollNumber, setRollNumber] = useState(initialDraft.rollNumber || '');
+  const [skillsRaw, setSkillsRaw] = useState(initialDraft.skillsRaw || 'React, Python, AI');
+  const [selfieDataUrl, setSelfieDataUrl] = useState(initialDraft.selfieDataUrl || '');
+  const [idFrontDataUrl, setIdFrontDataUrl] = useState(initialDraft.idFrontDataUrl || '');
+  const [idBackDataUrl, setIdBackDataUrl] = useState(initialDraft.idBackDataUrl || '');
+
+  useEffect(() => {
+    if (tab !== 'signup') return;
+    try {
+      const draft: RegistrationDraft = {
+        tab,
+        regStep,
+        regPhone,
+        regOtp,
+        regOtpHint,
+        fullName,
+        handle,
+        collegeId,
+        department,
+        degree,
+        academicYear,
+        section,
+        rollNumber,
+        skillsRaw,
+        selfieDataUrl,
+        idFrontDataUrl,
+        idBackDataUrl,
+      };
+      sessionStorage.setItem(AUTH_DRAFT_KEY, JSON.stringify(draft));
+    } catch {
+      // Ignore storage quota if browser disables sessionStorage
+    }
+  }, [
+    tab,
+    regStep,
+    regPhone,
+    regOtp,
+    regOtpHint,
+    fullName,
+    handle,
+    collegeId,
+    department,
+    degree,
+    academicYear,
+    section,
+    rollNumber,
+    skillsRaw,
+    selfieDataUrl,
+    idFrontDataUrl,
+    idBackDataUrl,
+  ]);
 
   if (!isAuthModalOpen) return null;
 
   const handleRequestOtp = async (phone: string, forRegister: boolean) => {
     setErrorMsg(null);
-    const res = await requestOtpApi(phone);
-    if (!res.sent) {
-      setErrorMsg(res.error || 'Could not send OTP');
-      return;
+    setOtpBusy(true);
+    try {
+      const res = await requestOtpApi(phone);
+      if (!res.sent) {
+        setErrorMsg(res.error || 'Could not send OTP');
+        return;
+      }
+      if (forRegister) {
+        setRegOtpHint(res.demoOtp || null);
+        if (res.demoOtp) setRegOtp(res.demoOtp);
+      } else {
+        setDemoOtpHint(res.demoOtp || null);
+        if (res.demoOtp) setLoginOtp(res.demoOtp);
+      }
+      showToast(`OTP generated for mobile ending ${phone.slice(-4)}`);
+    } catch {
+      setErrorMsg('Network error requesting OTP. Check connection and retry.');
+    } finally {
+      setOtpBusy(false);
     }
-    if (forRegister) {
-      setRegOtpHint(res.demoOtp || null);
-      if (res.demoOtp) setRegOtp(res.demoOtp);
-    } else {
-      setDemoOtpHint(res.demoOtp || null);
-      if (res.demoOtp) setLoginOtp(res.demoOtp);
-    }
-    showToast(`OTP sent to mobile ending ${phone.slice(-4)}`);
   };
 
   const handlePhoneLogin = async (e: React.FormEvent) => {
@@ -81,6 +169,11 @@ export const AuthModal: React.FC = () => {
     setBusy(true);
     try {
       const data = await loginWithPhoneApi(loginPhone, loginPassword, useOtp2FA ? loginOtp : undefined);
+      try {
+        sessionStorage.removeItem(AUTH_DRAFT_KEY);
+      } catch {
+        // Ignore
+      }
       loginSuccessApply({
         token: data.token,
         userId: data.user.userId,
@@ -106,10 +199,44 @@ export const AuthModal: React.FC = () => {
   const handleCompleteRegistration = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+
+    if (regStep === 1) {
+      const digits = regPhone.replace(/\D/g, '');
+      if (digits.length < 10) {
+        setErrorMsg('Please enter a valid 10-digit mobile number.');
+        return;
+      }
+      if (!regOtp.trim() || regOtp.trim().length < 6) {
+        setErrorMsg('Please tap Get OTP and enter the 6-digit OTP code.');
+        return;
+      }
+      if (regPassword.length < 6) {
+        setErrorMsg('Password must be at least 6 characters.');
+        return;
+      }
+      setRegStep(2);
+      return;
+    }
+
+    if (regStep === 2) {
+      if (!fullName.trim() || !rollNumber.trim()) {
+        setErrorMsg('Please enter your Full Name and College Roll Number.');
+        return;
+      }
+      setRegStep(3);
+      return;
+    }
+
+    if (uploadingDocKey) {
+      setErrorMsg('Please wait a moment while your photo finishes compressing.');
+      return;
+    }
+
     if (!selfieDataUrl || !idFrontDataUrl || !idBackDataUrl) {
       setErrorMsg('Please upload your Selfie, College ID Front, and College ID Back.');
       return;
     }
+
     setBusy(true);
     try {
       const apiResult = await registerVerifiedStudentApi({
@@ -117,6 +244,7 @@ export const AuthModal: React.FC = () => {
         otp: regOtp,
         password: regPassword,
         fullName,
+        handle,
         collegeId,
         department,
         degree,
@@ -128,11 +256,17 @@ export const AuthModal: React.FC = () => {
         idBackDataUrl,
       });
 
+      try {
+        sessionStorage.removeItem(AUTH_DRAFT_KEY);
+      } catch {
+        // Ignore
+      }
+
       submitStudentRegistration({
         userId: apiResult.user.userId,
         token: apiResult.token,
         fullName: fullName.trim(),
-        handle: handle.trim() || fullName.trim().split(' ')[0].toLowerCase(),
+        handle: apiResult.user.handle || handle.trim() || fullName.trim().split(' ')[0].toLowerCase(),
         maskedPhone: `••••••${regPhone.replace(/\D/g, '').slice(-4)}`,
         collegeId,
         department,
@@ -147,7 +281,12 @@ export const AuthModal: React.FC = () => {
       });
       setIsAuthModalOpen(false);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Registration error');
+      const msg = err instanceof Error ? err.message : 'Registration error';
+      setErrorMsg(
+        msg.includes('Failed to fetch')
+          ? 'Could not reach CampusVerse verification server. Please check your internet connection and retry.'
+          : msg
+      );
     } finally {
       setBusy(false);
     }
@@ -336,10 +475,11 @@ export const AuthModal: React.FC = () => {
                   />
                   <button
                     type="button"
+                    disabled={otpBusy}
                     onClick={() => handleRequestOtp(regPhone, true)}
-                    className="rounded-2xl border border-cyan-400/40 bg-cyan-500/15 px-4 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/25"
+                    className="rounded-2xl border border-cyan-400/40 bg-cyan-500/15 px-4 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/25 disabled:opacity-50"
                   >
-                    Get OTP
+                    {otpBusy ? 'Sending...' : 'Get OTP'}
                   </button>
                 </div>
                 {regOtpHint && (
@@ -485,21 +625,40 @@ export const AuthModal: React.FC = () => {
                   shown on public profiles and only visible to your authorized College Administrator.
                 </div>
 
+                {!regPassword && (
+                  <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+                    <label className="mb-1 block font-semibold">
+                      Session restored — confirm your password before submitting:
+                    </label>
+                    <input
+                      required
+                      type="password"
+                      value={regPassword}
+                      onChange={(e) => setRegPassword(e.target.value)}
+                      placeholder="Enter your chosen password (min 6 chars)"
+                      className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   {[
                     {
+                      key: 'selfie',
                       label: '1. Clear Selfie',
                       icon: Camera,
                       value: selfieDataUrl,
                       setter: setSelfieDataUrl,
                     },
                     {
+                      key: 'front',
                       label: '2. College ID Front',
                       icon: CreditCard,
                       value: idFrontDataUrl,
                       setter: setIdFrontDataUrl,
                     },
                     {
+                      key: 'back',
                       label: '3. College ID Back',
                       icon: CreditCard,
                       value: idBackDataUrl,
@@ -507,12 +666,16 @@ export const AuthModal: React.FC = () => {
                     },
                   ].map((doc) => {
                     const Icon = doc.icon;
+                    const isUploadingThis = uploadingDocKey === doc.key;
                     return (
                       <div
                         key={doc.label}
                         className="flex flex-col justify-between rounded-2xl border border-white/10 bg-white/[0.04] p-3 text-center"
                       >
-                        <p className="mb-2 text-xs font-bold text-white">{doc.label}</p>
+                        <div className="mb-2 flex items-center justify-center gap-1">
+                          <p className="text-xs font-bold text-white">{doc.label}</p>
+                          {doc.value && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />}
+                        </div>
                         {doc.value ? (
                           <img
                             src={doc.value}
@@ -526,14 +689,35 @@ export const AuthModal: React.FC = () => {
                         )}
                         <div className="space-y-1.5">
                           <label className="block cursor-pointer rounded-xl bg-white/10 py-1.5 text-[11px] font-semibold text-white hover:bg-white/20">
-                            Upload Image
+                            {isUploadingThis
+                              ? 'Compressing...'
+                              : doc.value
+                              ? 'Change Photo'
+                              : 'Upload Photo'}
                             <input
                               type="file"
                               accept="image/*"
-                              className="hidden"
+                              className="sr-only"
                               onChange={async (e) => {
-                                const file = e.target.files?.[0];
-                                if (file) doc.setter(await compressImageFile(file, 960, 0.78));
+                                const inputEl = e.currentTarget;
+                                const file = inputEl.files?.[0];
+                                if (!file) return;
+                                setErrorMsg(null);
+                                setUploadingDocKey(doc.key);
+                                try {
+                                  const compressed = await compressImageFile(file, 640, 0.65);
+                                  doc.setter(compressed);
+                                  showToast(`${doc.label} ready!`);
+                                } catch (err) {
+                                  setErrorMsg(
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Could not read image. Try another JPG/PNG photo.'
+                                  );
+                                } finally {
+                                  setUploadingDocKey(null);
+                                  inputEl.value = '';
+                                }
                               }}
                             />
                           </label>
@@ -545,11 +729,15 @@ export const AuthModal: React.FC = () => {
 
                 <button
                   type="submit"
-                  disabled={busy}
-                  className="ig-btn-gradient flex w-full items-center justify-center gap-2 rounded-2xl py-3 text-sm font-semibold text-white"
+                  disabled={busy || Boolean(uploadingDocKey)}
+                  className="ig-btn-gradient flex w-full items-center justify-center gap-2 rounded-2xl py-3 text-sm font-semibold text-white disabled:opacity-60"
                 >
                   <UserPlus className="h-4 w-4" />
-                  {busy ? 'Submitting Securely...' : 'Submit for College Admin Verification'}
+                  {busy
+                    ? 'Submitting to Admin Vault...'
+                    : uploadingDocKey
+                    ? 'Processing Photo...'
+                    : 'Submit for College Admin Verification'}
                 </button>
               </div>
             )}

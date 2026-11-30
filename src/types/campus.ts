@@ -296,7 +296,7 @@ export interface DirectMessage {
   senderId: string;
   body: string;
   needType?: 'general' | 'need_help' | 'can_offer' | 'milestone';
-  attachment?: { name: string; kind: 'code' | 'pdf' | 'image' };
+  attachment?: { name: string; kind: 'code' | 'pdf' | 'image'; previewUrl?: string };
   reactions?: string[];
   pinned?: boolean;
   createdAt: string;

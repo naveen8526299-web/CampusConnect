@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 
 interface SmartImageProps {
@@ -15,6 +15,10 @@ export const SmartImage: React.FC<SmartImageProps> = ({
   fallbackText,
 }) => {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
 
   if (failed || !src) {
     return (
@@ -36,6 +40,7 @@ export const SmartImage: React.FC<SmartImageProps> = ({
       src={src}
       alt={alt}
       loading="lazy"
+      decoding="async"
       onError={() => setFailed(true)}
       className={className}
     />

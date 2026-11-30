@@ -21,8 +21,23 @@ import { Tilt3DCard } from '../ui/Tilt3DCard';
 const SKILL_FILTERS = ['All', 'Python', 'React', 'Machine Learning', 'UI/UX Design', 'Hardware', 'Node.js'];
 
 export const ExplorePeopleView: React.FC = () => {
-  const { users, colleges, currentUser, connectedUserIds, toggleConnectUser, openDirectChatWithUser } =
-    useCampus();
+  const {
+    users,
+    colleges,
+    currentUser,
+    connectedUserIds,
+    toggleConnectUser,
+    openDirectChatWithUser,
+    verifications,
+    setActiveTab,
+  } = useCampus();
+
+  const isAdmin = ['college_admin', 'hod', 'super_admin'].includes(currentUser.role);
+  const pendingVerifsCount = verifications.filter(
+    (v) =>
+      (currentUser.role === 'super_admin' || v.collegeId === currentUser.collegeId) &&
+      (v.status === 'pending_verification' || v.status === 'under_review')
+  ).length;
 
   const [query, setQuery] = useState('');
   const [collegeFilter, setCollegeFilter] = useState<string>('all');
@@ -63,6 +78,29 @@ export const ExplorePeopleView: React.FC = () => {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
+      {currentUser.verificationStatus !== 'approved' && (
+        <div className="rounded-2xl border border-amber-400/35 bg-amber-500/10 px-5 py-3.5 text-xs text-amber-200">
+          <strong>Verification Pending:</strong> Your College ID & selfie have been submitted to{' '}
+          <strong>{colleges.find((c) => c.id === currentUser.collegeId)?.shortName || 'your college'}</strong> Admin.
+          Once approved, your profile automatically becomes discoverable here for peers and teams!
+        </div>
+      )}
+
+      {isAdmin && pendingVerifsCount > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-400/35 bg-cyan-500/10 px-5 py-3.5 text-xs text-cyan-200">
+          <span>
+            <strong>Admin Notice:</strong> You have <strong>{pendingVerifsCount}</strong> student ID
+            verification(s) waiting for review before they appear on Connect.
+          </span>
+          <button
+            onClick={() => setActiveTab('campus_hub')}
+            className="ig-btn-gradient rounded-xl px-4 py-1.5 text-xs font-bold text-white"
+          >
+            Open Verification Portal →
+          </button>
+        </div>
+      )}
+
       {/* Header Banner */}
       <div className="glass-3d rounded-3xl p-6">
         <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">

@@ -175,6 +175,24 @@ describe('Auth, Tenant Isolation & AI API Integration', () => {
     assert.equal(horizonAdminRes.status, 200);
     const horizonAdmin = await horizonAdminRes.json();
 
+    // Verify Admin overview receives student's FULL selfie + ID Front/Back docs while public /api/state hides raw IDs
+    const horizonOverviewRes = await fetch(`${baseUrl}/api/admin/overview`, {
+      headers: { Authorization: `Bearer ${horizonAdmin.token}` },
+    });
+    assert.equal(horizonOverviewRes.status, 200);
+    const horizonOverview = await horizonOverviewRes.json();
+    const submittedDoc = horizonOverview.verifications.find((v) => v.userId === regData.user.userId);
+    assert.ok(submittedDoc);
+    assert.equal(submittedDoc.selfieDataUrl, 'data:image/jpeg;base64,testselfie');
+    assert.equal(submittedDoc.idFrontDataUrl, 'data:image/jpeg;base64,testfront');
+    assert.equal(submittedDoc.idBackDataUrl, 'data:image/jpeg;base64,testback');
+
+    const publicStateAfterReg = await (await fetch(`${baseUrl}/api/state`)).json();
+    assert.ok(publicStateAfterReg.snapshot.users.some((u) => u.id === regData.user.userId));
+    const publicVerif = publicStateAfterReg.snapshot.verifications.find((v) => v.userId === regData.user.userId);
+    assert.ok(publicVerif);
+    assert.equal(publicVerif.idFrontDataUrl, undefined);
+
     const validReview = await fetch(`${baseUrl}/api/admin/verifications/${regData.user.userId}/review`, {
       method: 'POST',
       headers: {
@@ -297,5 +315,54 @@ describe('Auth, Tenant Isolation & AI API Integration', () => {
     assert.ok(Array.isArray(adminData.accounts));
     assert.ok(adminData.accounts.some((a) => a.collegeId === 'col-rathinam'));
     assert.ok(adminData.accounts.every((a) => a.collegeId === 'col-rathinam'));
+
+    // Public /api/state excludes heavy idFrontDataUrl/idBackDataUrl docs & supports versioned delta check
+    assert.ok(typeof stateData.version === 'number');
+    const latestState = await (await fetch(`${baseUrl}/api/state`)).json();
+    const unchangedRes = await fetch(`${baseUrl}/api/state?since=${latestState.version}`);
+    const unchangedData = await unchangedRes.json();
+    assert.equal(unchangedData.unchanged, true);
+
+    // Concurrent PUT /api/state merges posts & stories by ID instead of overwriting
+    await fetch(`${baseUrl}/api/state`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        snapshot: {
+          posts: [{ id: 'post-phone-a', caption: 'Post from Phone A', comments: [], likes: 1 }],
+          stories: [{ id: 'st-phone-a', title: 'Story A' }],
+        },
+      }),
+    });
+    await fetch(`${baseUrl}/api/state`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        snapshot: {
+          posts: [{ id: 'post-phone-b', caption: 'Post from Phone B', comments: [], likes: 2 }],
+          stories: [{ id: 'st-phone-b', title: 'Story B' }],
+        },
+      }),
+    });
+    const mergedState = await (await fetch(`${baseUrl}/api/state`)).json();
+    assert.ok(mergedState.snapshot.posts.some((p) => p.id === 'post-phone-a'));
+    assert.ok(mergedState.snapshot.posts.some((p) => p.id === 'post-phone-b'));
+    assert.ok(mergedState.snapshot.stories.some((s) => s.id === 'st-phone-a'));
+    assert.ok(mergedState.snapshot.stories.some((s) => s.id === 'st-phone-b'));
+
+    // Atomic thread creation endpoint works cleanly
+    const thRes = await fetch(`${baseUrl}/api/chat/threads`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        thread: {
+          id: 'th-test-sync',
+          type: 'direct',
+          title: 'Rathinam Peer DM',
+          participantIds: ['usr-aarav', 'usr-maya'],
+        },
+      }),
+    });
+    assert.equal(thRes.status, 201);
   });
 });

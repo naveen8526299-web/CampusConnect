@@ -7,6 +7,7 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import { GoogleGenAI } from '@google/genai';
 import { get as getBlob, put as putBlob } from '@vercel/blob';
+import { Pool } from 'pg';
 
 dotenv.config();
 
@@ -211,8 +212,83 @@ function saveStore(targetStore = store) {
 }
 
 const BLOB_DB_KEY = 'campusverse/live-v2.json';
-const hasVercelBlob = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN);
-let lastBlobSyncAt = 0;
+const CLOUD_KEY = 'campusverse:live-v2';
+const CLOUD_SYNC_TTL_MS = 2500;
+const isIsolatedTestDb = Boolean(process.env.CAMPUSVERSE_DB_PATH);
+
+let lastCloudSyncAt = 0;
+let blobSuspended = false;
+let blobSuspendedReason = null;
+let pgPool = null;
+let pgInitPromise = null;
+
+function getPostgresUrl() {
+  if (isIsolatedTestDb) return null;
+  return (process.env.DATABASE_URL || process.env.POSTGRES_URL || '').trim() || null;
+}
+
+function getUpstashConfig() {
+  if (isIsolatedTestDb) return null;
+  const url = (process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '').trim();
+  const token = (process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || '').trim();
+  return url && token ? { url: url.replace(/\/$/, ''), token } : null;
+}
+
+function hasActiveBlob() {
+  if (isIsolatedTestDb) return false;
+  return Boolean(process.env.BLOB_READ_WRITE_TOKEN) && !blobSuspended;
+}
+
+function getStorageDriver() {
+  if (getPostgresUrl()) return 'postgres';
+  if (getUpstashConfig()) return 'upstash-redis';
+  if (hasActiveBlob()) return 'vercel-private-blob';
+  if (blobSuspended) return 'blob-suspended-local-fallback';
+  return 'local-json-file';
+}
+
+function isCloudPersistent() {
+  return Boolean(getPostgresUrl() || getUpstashConfig() || hasActiveBlob());
+}
+
+async function ensurePgPool() {
+  const connStr = getPostgresUrl();
+  if (!connStr) return null;
+  if (!pgPool) {
+    const isLocalPg = connStr.includes('localhost') || connStr.includes('127.0.0.1');
+    pgPool = new Pool({
+      connectionString: connStr,
+      max: 3,
+      ssl: isLocalPg ? false : { rejectUnauthorized: false },
+    });
+  }
+  if (!pgInitPromise) {
+    pgInitPromise = pgPool.query(
+      `CREATE TABLE IF NOT EXISTS campusverse_kv (
+        key TEXT PRIMARY KEY,
+        value JSONB NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )`
+    );
+  }
+  await pgInitPromise;
+  return pgPool;
+}
+
+async function upstashCommand(args) {
+  const cfg = getUpstashConfig();
+  if (!cfg) return null;
+  const res = await fetch(cfg.url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${cfg.token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(args),
+  });
+  if (!res.ok) throw new Error(`Upstash HTTP ${res.status}`);
+  return res.json();
+}
 
 function mergeArraysById(existing = [], incoming = []) {
   const map = new Map();
@@ -233,56 +309,150 @@ function mergeArraysById(existing = [], incoming = []) {
   return Array.from(map.values());
 }
 
+function mergePostsById(existing = [], incoming = [], deletedIds = []) {
+  const deletedSet = new Set(Array.isArray(deletedIds) ? deletedIds : []);
+  const map = new Map();
+  for (const p of Array.isArray(existing) ? existing : []) {
+    if (p && p.id && !deletedSet.has(p.id)) map.set(p.id, p);
+  }
+  for (const p of Array.isArray(incoming) ? incoming : []) {
+    if (!p || !p.id || deletedSet.has(p.id)) continue;
+    const prev = map.get(p.id);
+    if (prev) {
+      map.set(p.id, {
+        ...prev,
+        ...p,
+        likes: Math.max(Number(prev.likes || 0), Number(p.likes || 0)),
+        comments: mergeArraysById(prev.comments, p.comments),
+      });
+    } else {
+      map.set(p.id, p);
+    }
+  }
+  return Array.from(map.values());
+}
+
+function stripHeavyVerificationDocs(verificationsList = []) {
+  if (!Array.isArray(verificationsList)) return [];
+  return verificationsList.map((v) => {
+    if (!v) return v;
+    const { selfieDataUrl: _s, idFrontDataUrl: _f, idBackDataUrl: _b, ...meta } = v;
+    return meta;
+  });
+}
+
+function applyRemoteStore(targetStore, remote) {
+  if (!remote || !remote.authUsers) return false;
+  targetStore.authUsers = remote.authUsers;
+  targetStore.verifications = remote.verifications || {};
+  targetStore.auditTrail = Array.isArray(remote.auditTrail) ? remote.auditTrail : [];
+  targetStore.pendingOtps = remote.pendingOtps || {};
+  targetStore.workspaceSnapshot = remote.workspaceSnapshot || null;
+  targetStore.deletedPostIds = Array.isArray(remote.deletedPostIds) ? remote.deletedPostIds : [];
+  targetStore.version = Number(remote.version || Date.now());
+  ensureBootstrapAccounts(targetStore);
+  return true;
+}
+
 async function syncStoreFromCloud(force = false) {
-  if (!hasVercelBlob()) return;
-  if (!force && Date.now() - lastBlobSyncAt < 1200) return;
+  if (!isCloudPersistent()) return;
+  if (!force && Date.now() - lastCloudSyncAt < CLOUD_SYNC_TTL_MS) return;
+
   try {
-    const result = await getBlob(BLOB_DB_KEY, { access: 'private', useCache: false });
-    if (result && result.statusCode === 200 && result.stream) {
-      const remote = await new Response(result.stream).json();
-      if (remote && remote.authUsers) {
-        store.authUsers = remote.authUsers;
-        store.verifications = remote.verifications || {};
-        store.auditTrail = Array.isArray(remote.auditTrail) ? remote.auditTrail : [];
-        store.pendingOtps = remote.pendingOtps || {};
-        store.workspaceSnapshot = remote.workspaceSnapshot || null;
-        saveStore(store);
+    // 1. Postgres (Neon / Prisma Postgres / Supabase Postgres)
+    if (getPostgresUrl()) {
+      const pool = await ensurePgPool();
+      const { rows } = await pool.query('SELECT value FROM campusverse_kv WHERE key = $1 LIMIT 1', [CLOUD_KEY]);
+      if (rows?.[0]?.value) {
+        if (applyRemoteStore(store, rows[0].value)) saveStore(store);
+      } else {
+        await persistStore(store);
       }
-      lastBlobSyncAt = Date.now();
+      lastCloudSyncAt = Date.now();
       return;
     }
-    // Seed initial store to private blob on very first access
-    await persistStore(store);
+
+    // 2. Upstash Redis REST
+    if (getUpstashConfig()) {
+      const data = await upstashCommand(['GET', CLOUD_KEY]);
+      if (data?.result) {
+        const remote = typeof data.result === 'string' ? JSON.parse(data.result) : data.result;
+        if (applyRemoteStore(store, remote)) saveStore(store);
+      } else {
+        await persistStore(store);
+      }
+      lastCloudSyncAt = Date.now();
+      return;
+    }
+
+    // 3. Vercel Private Blob (with automatic suspended-store circuit breaker)
+    if (hasActiveBlob()) {
+      const result = await getBlob(BLOB_DB_KEY, { access: 'private', useCache: false });
+      if (result && result.statusCode === 200 && result.stream) {
+        const remote = await new Response(result.stream).json();
+        if (applyRemoteStore(store, remote)) saveStore(store);
+        lastCloudSyncAt = Date.now();
+        return;
+      }
+      await persistStore(store);
+    }
   } catch (err) {
-    console.error('Blob sync read fallback:', err?.message || err);
+    const msg = String(err?.message || err || '');
+    if (/suspended|403|quota|limit/i.test(msg)) {
+      blobSuspended = true;
+      blobSuspendedReason = msg;
+    }
+    console.error('Cloud sync read fallback:', msg);
   }
 }
 
 async function persistStore(targetStore = store) {
+  targetStore.version = Math.max(Number(targetStore.version || 0) + 1, Date.now());
   saveStore(targetStore);
-  if (!hasVercelBlob()) return;
+
   try {
-    await putBlob(BLOB_DB_KEY, JSON.stringify(targetStore), {
-      access: 'private',
-      addRandomSuffix: false,
-      allowOverwrite: true,
-      contentType: 'application/json',
-    });
-    lastBlobSyncAt = Date.now();
+    if (getPostgresUrl()) {
+      const pool = await ensurePgPool();
+      await pool.query(
+        `INSERT INTO campusverse_kv (key, value, updated_at)
+         VALUES ($1, $2::jsonb, now())
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+        [CLOUD_KEY, JSON.stringify(targetStore)]
+      );
+      lastCloudSyncAt = Date.now();
+      return;
+    }
+
+    if (getUpstashConfig()) {
+      await upstashCommand(['SET', CLOUD_KEY, JSON.stringify(targetStore)]);
+      lastCloudSyncAt = Date.now();
+      return;
+    }
+
+    if (hasActiveBlob()) {
+      await putBlob(BLOB_DB_KEY, JSON.stringify(targetStore), {
+        access: 'private',
+        addRandomSuffix: false,
+        allowOverwrite: true,
+        contentType: 'application/json',
+      });
+      lastCloudSyncAt = Date.now();
+    }
   } catch (err) {
-    console.error('Blob persist error:', err?.message || err);
+    const msg = String(err?.message || err || '');
+    if (/suspended|403|quota|limit/i.test(msg)) {
+      blobSuspended = true;
+      blobSuspendedReason = msg;
+    }
+    console.error('Cloud persist fallback:', msg);
   }
 }
 
 const store = loadStore();
 if (!store.pendingOtps) store.pendingOtps = {};
+if (!store.deletedPostIds) store.deletedPostIds = [];
+if (!store.version) store.version = Date.now();
 const otpStore = new Map();
-
-// Keep serverless instances synchronized with Vercel Private Blob before handling /api requests
-app.use('/api', async (_req, _res, next) => {
-  await syncStoreFromCloud(false);
-  next();
-});
 
 function sanitizePublicAccount(acc) {
   return {
@@ -303,7 +473,7 @@ function sanitizePublicAccount(acc) {
 function recordAudit(collegeId, actorName, actorRole, action, targetResource) {
   const entry = {
     id: `aud-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-    collegeId: collegeId || 'col-horizon',
+    collegeId: collegeId || 'col-rathinam',
     actorName: actorName || 'System',
     actorRole: actorRole || 'system',
     action,
@@ -427,54 +597,55 @@ app.post('/api/auth/register', async (req, res) => {
   store.verifications[userId] = verEntry;
 
   // Keep shared workspace snapshot immediately in sync for all phones visiting the site
-  if (store.workspaceSnapshot && typeof store.workspaceSnapshot === 'object') {
-    const publicUserCard = {
-      id: userId,
-      collegeId,
-      role: 'student',
-      verificationStatus: 'pending_verification',
-      fullName: account.fullName,
-      handle: account.handle,
-      avatarUrl: selfieDataUrl,
-      coverGradient: 'from-fuchsia-600 via-violet-600 to-cyan-500',
-      department: account.department,
-      degree: account.degree,
-      academicYear: account.academicYear,
-      section: account.section,
-      rollNumber: account.rollNumber,
-      bio: `${account.degree} ${account.department} student verified on CampusVerse.`,
-      skills: ['Collaboration', account.department],
-      interests: ['Campus Community', 'Hackathons'],
-      internshipInterests: ['Software Engineering'],
-      certifications: [],
-      hackathonCount: 0,
-      projects: [],
-      openToHackathons: true,
-      verified: false,
-      followersCount: 1,
-      followingCount: 1,
-      isOnline: true,
-      xp: 120,
-      coins: 40,
-      level: 1,
-      privacy: {
-        showEmail: false,
-        showPhone: false,
-        showLocation: true,
-        allowCrossCollegeConnect: true,
-        showProjectsPublicly: true,
-      },
-    };
-    const existingUsers = Array.isArray(store.workspaceSnapshot.users) ? store.workspaceSnapshot.users : [];
-    const existingVerifs = Array.isArray(store.workspaceSnapshot.verifications)
-      ? store.workspaceSnapshot.verifications
-      : [];
-    store.workspaceSnapshot = {
-      ...store.workspaceSnapshot,
-      users: mergeArraysById(existingUsers, [publicUserCard]),
-      verifications: mergeArraysById(existingVerifs, [verEntry]),
-    };
+  if (!store.workspaceSnapshot || typeof store.workspaceSnapshot !== 'object') {
+    store.workspaceSnapshot = {};
   }
+  const publicUserCard = {
+    id: userId,
+    collegeId,
+    role: 'student',
+    verificationStatus: 'pending_verification',
+    fullName: account.fullName,
+    handle: account.handle,
+    avatarUrl: selfieDataUrl,
+    coverGradient: 'from-fuchsia-600 via-violet-600 to-cyan-500',
+    department: account.department,
+    degree: account.degree,
+    academicYear: account.academicYear,
+    section: account.section,
+    rollNumber: account.rollNumber,
+    bio: `${account.degree} ${account.department} student • Pending college verification.`,
+    skills: ['Collaboration', account.department],
+    interests: ['Campus Community', 'Hackathons'],
+    internshipInterests: ['Software Engineering'],
+    certifications: [],
+    hackathonCount: 0,
+    projects: [],
+    openToHackathons: true,
+    verified: false,
+    followersCount: 1,
+    followingCount: 1,
+    isOnline: true,
+    xp: 120,
+    coins: 40,
+    level: 1,
+    privacy: {
+      showEmail: false,
+      showPhone: false,
+      showLocation: true,
+      allowCrossCollegeConnect: true,
+      showProjectsPublicly: true,
+    },
+  };
+  const existingUsers = Array.isArray(store.workspaceSnapshot.users) ? store.workspaceSnapshot.users : [];
+  const existingVerifs = Array.isArray(store.workspaceSnapshot.verifications)
+    ? store.workspaceSnapshot.verifications
+    : [];
+  store.workspaceSnapshot = {
+    ...store.workspaceSnapshot,
+    users: mergeArraysById(existingUsers, [publicUserCard]),
+    verifications: mergeArraysById(existingVerifs, stripHeavyVerificationDocs([verEntry])),
+  };
 
   recordAudit(collegeId, account.fullName, 'student', 'SUBMITTED_ID_VERIFICATION', `${account.department} • ${account.rollNumber}`);
   await persistStore(store);
@@ -483,6 +654,8 @@ app.post('/api/auth/register', async (req, res) => {
   return res.status(201).json({
     token,
     user: sanitizePublicAccount(account),
+    storage: getStorageDriver(),
+    cloudPersistent: isCloudPersistent(),
   });
 });
 
@@ -524,7 +697,8 @@ app.post('/api/auth/login', async (req, res) => {
   return res.json({ token, user: sanitizePublicAccount(account) });
 });
 
-app.get('/api/auth/session', (req, res) => {
+app.get('/api/auth/session', async (req, res) => {
+  await syncStoreFromCloud(false);
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
   const session = verifySessionToken(token);
@@ -712,7 +886,11 @@ app.get('/api/health', (_req, res) => {
   res.json({
     status: 'ok',
     service: 'CampusVerse Secure API',
-    storage: hasVercelBlob() ? 'vercel-private-blob' : 'local-json-file',
+    storage: getStorageDriver(),
+    cloudPersistent: isCloudPersistent(),
+    blobSuspended,
+    verificationsCount: Object.keys(store.verifications || {}).length,
+    version: store.version,
     geminiConfigured: Boolean(aiClient),
     model: 'gemini-4-hydrogen',
     authUsersCount: Object.keys(store.authUsers).length,
@@ -783,9 +961,25 @@ app.get('/api/audit', (_req, res) => {
   res.json(store.auditTrail);
 });
 
+// Atomic multi-mobile chat thread creation endpoint
+app.post('/api/chat/threads', async (req, res) => {
+  await syncStoreFromCloud(false);
+  const { thread } = req.body || {};
+  if (!thread || !thread.id || !thread.title) {
+    return res.status(400).json({ error: 'Valid thread payload required.' });
+  }
+  if (!store.workspaceSnapshot || typeof store.workspaceSnapshot !== 'object') {
+    store.workspaceSnapshot = {};
+  }
+  const existingThreads = Array.isArray(store.workspaceSnapshot.threads) ? store.workspaceSnapshot.threads : [];
+  store.workspaceSnapshot.threads = mergeArraysById(existingThreads, [thread]);
+  await persistStore(store);
+  return res.status(201).json({ ok: true, thread, version: store.version });
+});
+
 // Atomic multi-mobile chat message endpoint (prevents message drops across concurrent phones)
 app.post('/api/chat/messages', async (req, res) => {
-  await syncStoreFromCloud(true);
+  await syncStoreFromCloud(false);
   const { threadId, message, senderId, body, needType, attachment } = req.body || {};
   const tId = threadId || message?.threadId;
   if (!tId) return res.status(400).json({ error: 'threadId is required.' });
@@ -820,18 +1014,42 @@ app.post('/api/chat/messages', async (req, res) => {
   }
 
   await persistStore(store);
-  return res.status(201).json({ ok: true, message: finalMsg, savedAt: new Date().toISOString() });
+  return res.status(201).json({ ok: true, message: finalMsg, version: store.version, savedAt: new Date().toISOString() });
 });
 
-// Durable Full-Website State Sync (persisted to Vercel Private Blob + local JSON)
-app.get('/api/state', async (_req, res) => {
-  await syncStoreFromCloud(true);
+// Durable Full-Website State Sync with lightweight version delta checks
+app.get('/api/state', async (req, res) => {
+  await syncStoreFromCloud(false);
+  const since = req.query?.since ? Number(req.query.since) : null;
+  const driver = getStorageDriver();
+  if (since && since === Number(store.version)) {
+    return res.json({
+      unchanged: true,
+      version: store.version,
+      storage: driver,
+      cloudPersistent: isCloudPersistent(),
+      blobSuspended,
+    });
+  }
+
+  let safeSnapshot = store.workspaceSnapshot || null;
+  if (safeSnapshot && typeof safeSnapshot === 'object' && Array.isArray(safeSnapshot.verifications)) {
+    safeSnapshot = {
+      ...safeSnapshot,
+      verifications: stripHeavyVerificationDocs(safeSnapshot.verifications),
+    };
+  }
+
   return res.json({
-    snapshot: store.workspaceSnapshot || null,
+    unchanged: false,
+    version: store.version,
+    snapshot: safeSnapshot,
     registeredMembers: Object.values(store.authUsers).map(sanitizePublicAccount),
     verificationsCount: Object.keys(store.verifications || {}).length,
     auditCount: (store.auditTrail || []).length,
-    storage: hasVercelBlob() ? 'vercel-private-blob' : 'local-json-file',
+    storage: driver,
+    cloudPersistent: isCloudPersistent(),
+    blobSuspended,
   });
 });
 
@@ -840,23 +1058,53 @@ app.put('/api/state', async (req, res) => {
   if (!snapshot || typeof snapshot !== 'object') {
     return res.status(400).json({ error: 'Invalid state snapshot payload.' });
   }
-  await syncStoreFromCloud(true);
+  await syncStoreFromCloud(false);
 
   const prev = store.workspaceSnapshot && typeof store.workspaceSnapshot === 'object' ? store.workspaceSnapshot : {};
-  // Exclude per-device auth credentials/selection from shared multi-device workspace snapshot
   const {
     currentUserId: _cid,
     activeCollegeId: _acid,
     authToken: _tok,
     isSignedOut: _so,
+    deletedPostIds: incomingDeletedPosts,
     ...sharedIncoming
   } = snapshot;
+
+  if (Array.isArray(incomingDeletedPosts) && incomingDeletedPosts.length > 0) {
+    store.deletedPostIds = Array.from(new Set([...(store.deletedPostIds || []), ...incomingDeletedPosts])).slice(-200);
+  }
+
+  // Merge verification statuses carefully without storing heavy private ID base64 strings inside public snapshot
+  const mergedVerifs = mergeArraysById(
+    stripHeavyVerificationDocs(prev.verifications),
+    stripHeavyVerificationDocs(sharedIncoming.verifications)
+  ).map((v) => {
+    const authMatch = Object.values(store.authUsers).find((u) => u.userId === v.userId);
+    const serverVault = store.verifications?.[v.userId];
+    const authoritativeStatus = serverVault?.status || authMatch?.verificationStatus || v.status;
+    return { ...v, status: authoritativeStatus };
+  });
 
   store.workspaceSnapshot = {
     ...prev,
     ...sharedIncoming,
+    colleges: mergeArraysById(prev.colleges, sharedIncoming.colleges),
     users: mergeArraysById(prev.users, sharedIncoming.users),
-    verifications: mergeArraysById(prev.verifications, sharedIncoming.verifications),
+    verifications: mergedVerifs,
+    posts: mergePostsById(prev.posts, sharedIncoming.posts, store.deletedPostIds),
+    stories: mergeArraysById(prev.stories, sharedIncoming.stories),
+    hackathons: mergeArraysById(prev.hackathons, sharedIncoming.hackathons),
+    hackathonEvents: mergeArraysById(prev.hackathonEvents, sharedIncoming.hackathonEvents),
+    learningHubs: mergeArraysById(prev.learningHubs, sharedIncoming.learningHubs),
+    announcements: mergeArraysById(prev.announcements, sharedIncoming.announcements),
+    odRequests: mergeArraysById(prev.odRequests, sharedIncoming.odRequests),
+    opportunities: mergeArraysById(prev.opportunities, sharedIncoming.opportunities),
+    safetyCheckIns: mergeArraysById(prev.safetyCheckIns, sharedIncoming.safetyCheckIns),
+    nearbyPresences: mergeArraysById(prev.nearbyPresences, sharedIncoming.nearbyPresences),
+    notifications: mergeArraysById(prev.notifications, sharedIncoming.notifications),
+    auditLogs: mergeArraysById(prev.auditLogs, sharedIncoming.auditLogs),
+    reminders: mergeArraysById(prev.reminders, sharedIncoming.reminders),
+    quizzes: mergeArraysById(prev.quizzes, sharedIncoming.quizzes),
     threads: mergeArraysById(prev.threads, sharedIncoming.threads),
     messages: mergeArraysById(prev.messages, sharedIncoming.messages),
   };
@@ -864,8 +1112,10 @@ app.put('/api/state', async (req, res) => {
   await persistStore(store);
   return res.json({
     ok: true,
+    version: store.version,
     savedAt: new Date().toISOString(),
-    storage: hasVercelBlob() ? 'vercel-private-blob' : 'local-json-file',
+    storage: getStorageDriver(),
+    cloudPersistent: isCloudPersistent(),
   });
 });
 
@@ -889,16 +1139,23 @@ app.get('/api/admin/overview', async (req, res) => {
   const scopedAccounts =
     role === 'super_admin' ? allAccounts : allAccounts.filter((a) => a.collegeId === collegeId);
 
-  const allVerifications = Object.values(store.verifications || {});
+  const vaultVerifications = Object.values(store.verifications || {});
+  const snapVerifs = Array.isArray(store.workspaceSnapshot?.verifications)
+    ? store.workspaceSnapshot.verifications
+    : [];
+  const combinedVerifications = mergeArraysById(snapVerifs, vaultVerifications);
   const scopedVerifications =
     role === 'super_admin'
-      ? allVerifications
-      : allVerifications.filter((v) => v.collegeId === collegeId);
+      ? combinedVerifications
+      : combinedVerifications.filter((v) => v.collegeId === collegeId);
 
   return res.json({
     accounts: scopedAccounts,
     verifications: scopedVerifications,
     auditTrail: store.auditTrail,
+    storage: getStorageDriver(),
+    cloudPersistent: isCloudPersistent(),
+    blobSuspended,
   });
 });
 
@@ -911,10 +1168,13 @@ if (!process.env.VERCEL && fs.existsSync(distDir)) {
   });
 }
 
-// Safe global error handler so malformed requests never crash the API server
+// Safe global error handler so malformed or oversized requests return crisp JSON instead of HTML 500
 app.use((err, _req, res, _next) => {
   console.error('Server error:', err?.message || err);
-  res.status(err?.status || 500).json({ error: 'Internal server error. Please try again.' });
+  if (err?.type === 'entity.too.large' || err?.status === 413) {
+    return res.status(413).json({ error: 'Uploaded images are too large. Please pick smaller photos.' });
+  }
+  return res.status(err?.status || 500).json({ error: 'Internal server error. Please try again.' });
 });
 
 export { app };

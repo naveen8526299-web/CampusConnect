@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertOctagon,
   BadgeCheck,
@@ -15,6 +15,7 @@ import {
   MapPin,
   Megaphone,
   Plus,
+  RefreshCw,
   Search,
   Shield,
   Sparkles,
@@ -40,6 +41,7 @@ const CAMPUS_ZONES = [
 
 export const CampusHubView: React.FC = () => {
   const {
+    authToken,
     activeCollege,
     colleges,
     registerNewCollege,
@@ -64,12 +66,15 @@ export const CampusHubView: React.FC = () => {
     odRequests,
     reviewODRequest,
     auditLogs,
+    cloudStatus,
+    syncAdminOverview,
     setIsAuthModalOpen,
   } = useCampus();
 
   const [subTab, setSubTab] = useState<'announcements' | 'opportunities' | 'safety' | 'admin'>(
     'announcements'
   );
+  const [syncingAdminVault, setSyncingAdminVault] = useState(false);
 
   const [digest, setDigest] = useState<string | null>(null);
   const [summarizing, setSummarizing] = useState(false);
@@ -100,9 +105,17 @@ export const CampusHubView: React.FC = () => {
   const isAdminOrFaculty = currentUser.role !== 'student';
   const canVerifyStudents = ['college_admin', 'hod', 'super_admin'].includes(currentUser.role);
 
+  useEffect(() => {
+    if (!canVerifyStudents || !authToken) return;
+    void syncAdminOverview();
+  }, [canVerifyStudents, authToken, subTab]);
+
   const visibleVerifications = verifications.filter(
     (v) => currentUser.role === 'super_admin' || v.collegeId === currentUser.collegeId
   );
+  const pendingVerificationsCount = visibleVerifications.filter(
+    (v) => v.status === 'pending_verification' || v.status === 'under_review'
+  ).length;
 
   const handleSummarizeNotices = async () => {
     setSummarizing(true);
@@ -143,10 +156,15 @@ export const CampusHubView: React.FC = () => {
 
         <div className="mt-5 flex flex-wrap gap-2">
           {[
-            { id: 'announcements', label: 'Announcements', icon: Megaphone },
-            { id: 'opportunities', label: 'Clubs, Events & Internships', icon: Trophy },
-            { id: 'safety', label: 'Campus Safety & Map', icon: MapPin },
-            { id: 'admin', label: 'Verification & Admin Portal', icon: Shield },
+            { id: 'announcements', label: 'Announcements', icon: Megaphone, badge: 0 },
+            { id: 'opportunities', label: 'Clubs, Events & Internships', icon: Trophy, badge: 0 },
+            { id: 'safety', label: 'Campus Safety & Map', icon: MapPin, badge: 0 },
+            {
+              id: 'admin',
+              label: 'Verification & Admin Portal',
+              icon: Shield,
+              badge: canVerifyStudents ? pendingVerificationsCount : 0,
+            },
           ].map((t) => {
             const Icon = t.icon;
             return (
@@ -160,7 +178,12 @@ export const CampusHubView: React.FC = () => {
                 }`}
               >
                 <Icon className="h-4 w-4" />
-                {t.label}
+                <span>{t.label}</span>
+                {t.badge > 0 && (
+                  <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-extrabold text-slate-950">
+                    {t.badge}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -578,10 +601,23 @@ export const CampusHubView: React.FC = () => {
                   Private Student ID & Selfie Verification Queue
                 </h3>
                 <p className="text-xs text-slate-400">
-                  Restricted to authorized College Administrators ({activeCollege.shortName}) & Platform Super Admin.
+                  Restricted to authorized College Administrators ({activeCollege.shortName}) & Platform Super Admin • Storage: {cloudStatus.storage}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {canVerifyStudents && (
+                  <button
+                    onClick={async () => {
+                      setSyncingAdminVault(true);
+                      await syncAdminOverview();
+                      setSyncingAdminVault(false);
+                    }}
+                    className="flex items-center gap-1 rounded-full border border-cyan-400/35 bg-cyan-500/15 px-3 py-1 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/25"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${syncingAdminVault ? 'animate-spin' : ''}`} />
+                    {syncingAdminVault ? 'Syncing...' : 'Sync Queue'}
+                  </button>
+                )}
                 {canVerifyStudents &&
                   (['all', 'pending', 'approved', 'rejected'] as const).map((vf) => (
                     <button
@@ -607,6 +643,14 @@ export const CampusHubView: React.FC = () => {
               </div>
             </div>
 
+            {!cloudStatus.cloudPersistent && (
+              <div className="mt-3 rounded-2xl border border-rose-500/35 bg-rose-500/10 p-3 text-xs text-rose-200">
+                <strong>Cloud Storage Notice:</strong> Vercel Blob free quota is currently{' '}
+                {cloudStatus.blobSuspended ? 'paused (limits-exceeded-suspended)' : 'unconfigured'}. Connect{' '}
+                <strong>Neon Postgres</strong> or <strong>Upstash Redis</strong> in Vercel Project Storage so student registrations across different phones stay permanently synced.
+              </div>
+            )}
+
             {!canVerifyStudents ? (
               <div className="mt-4 rounded-2xl border border-amber-500/25 bg-amber-500/10 p-4 text-xs text-amber-200">
                 <Lock className="mr-1.5 inline h-4 w-4" />
@@ -614,6 +658,18 @@ export const CampusHubView: React.FC = () => {
               </div>
             ) : (
               <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+                {visibleVerifications.filter((sub) => {
+                  if (verifFilter === 'pending') {
+                    return sub.status === 'pending_verification' || sub.status === 'under_review';
+                  }
+                  if (verifFilter === 'approved') return sub.status === 'approved';
+                  if (verifFilter === 'rejected') return sub.status === 'rejected';
+                  return true;
+                }).length === 0 && (
+                  <div className="col-span-full rounded-2xl border border-dashed border-white/15 bg-white/[0.02] p-6 text-center text-xs text-slate-400">
+                    No verification submissions found in this filter for <strong>{activeCollege.shortName}</strong>. Click <strong>Sync Queue</strong> above if a student just registered.
+                  </div>
+                )}
                 {visibleVerifications
                   .filter((sub) => {
                     if (verifFilter === 'pending') {
@@ -1054,7 +1110,13 @@ export const CampusHubView: React.FC = () => {
                 { label: 'College ID Back', url: inspectingDoc.idBackDataUrl },
               ].map((doc) => (
                 <div key={doc.label} className="rounded-2xl border border-white/10 bg-slate-900 p-2 text-center">
-                  <img src={doc.url} alt={doc.label} className="h-36 w-full rounded-xl object-cover" />
+                  {doc.url ? (
+                    <img src={doc.url} alt={doc.label} className="h-36 w-full rounded-xl object-cover" />
+                  ) : (
+                    <div className="flex h-36 w-full items-center justify-center rounded-xl border border-dashed border-white/15 px-2 text-[11px] text-slate-400">
+                      Click Sync Queue to load private photo
+                    </div>
+                  )}
                   <p className="mt-1.5 text-[11px] font-semibold text-slate-300">{doc.label}</p>
                 </div>
               ))}

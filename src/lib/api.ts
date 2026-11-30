@@ -139,20 +139,29 @@ export async function askGeminiAssistant(params: {
 }
 
 export interface ServerStateSyncResult {
+  unchanged?: boolean;
+  version?: number;
   snapshot: Record<string, unknown> | null;
   registeredMembers: AuthUserSummary[];
   storage?: string;
+  cloudPersistent?: boolean;
+  blobSuspended?: boolean;
 }
 
-export async function fetchServerSync(): Promise<ServerStateSyncResult | null> {
+export async function fetchServerSync(sinceVersion?: number | null): Promise<ServerStateSyncResult | null> {
   try {
-    const res = await fetch('/api/state', { cache: 'no-store' });
+    const query = sinceVersion ? `?since=${encodeURIComponent(String(sinceVersion))}` : '';
+    const res = await fetch(`/api/state${query}`, { cache: 'no-store' });
     if (!res.ok) return null;
     const data = await res.json();
     return {
+      unchanged: Boolean(data?.unchanged),
+      version: typeof data?.version === 'number' ? data.version : undefined,
       snapshot: data?.snapshot || null,
       registeredMembers: Array.isArray(data?.registeredMembers) ? data.registeredMembers : [],
       storage: data?.storage,
+      cloudPersistent: data?.cloudPersistent,
+      blobSuspended: data?.blobSuspended,
     };
   } catch {
     return null;
@@ -162,6 +171,39 @@ export async function fetchServerSync(): Promise<ServerStateSyncResult | null> {
 export async function fetchServerStateSnapshot(): Promise<Record<string, unknown> | null> {
   const sync = await fetchServerSync();
   return sync?.snapshot || null;
+}
+
+export async function createChatThreadApi(thread: Record<string, unknown>): Promise<boolean> {
+  try {
+    const res = await fetch('/api/chat/threads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ thread }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchAdminOverviewApi(token: string): Promise<{
+  accounts: AuthUserSummary[];
+  verifications: Array<Record<string, unknown>>;
+  auditTrail: Array<Record<string, unknown>>;
+  storage?: string;
+  cloudPersistent?: boolean;
+  blobSuspended?: boolean;
+} | null> {
+  try {
+    const res = await fetch('/api/admin/overview', {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
 }
 
 export async function sendChatMessageApi(threadId: string, message: Record<string, unknown>): Promise<boolean> {

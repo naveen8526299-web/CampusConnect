@@ -35,6 +35,8 @@ export const CreatePostModal: React.FC = () => {
   const [tagsRaw, setTagsRaw] = useState('CampusVerse, Hackathon, AI');
   const [visibility, setVisibility] = useState<FeedPost['visibility']>('public_cross_college');
   const [storyCategory, setStoryCategory] = useState<StoryItem['category']>('campus_life');
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   if (!isCreateModalOpen) return null;
 
@@ -180,20 +182,37 @@ export const CreatePostModal: React.FC = () => {
               <label className="text-xs font-medium text-slate-400">Visual Media (Upload, Preset, or URL)</label>
               <label className="flex cursor-pointer items-center gap-1 rounded-full bg-fuchsia-500/20 px-3 py-1 text-[11px] font-semibold text-fuchsia-300 hover:bg-fuchsia-500/30">
                 <Upload className="h-3 w-3" />
-                Upload Photo
+                {uploadingMedia ? 'Processing...' : 'Upload Photo'}
                 <input
                   type="file"
                   accept="image/*"
-                  className="hidden"
+                  className="sr-only"
                   onChange={async (e) => {
-                    const file = e.target.files?.[0];
-                    if (file) {
-                      setMediaUrl(await compressImageFile(file, 1080, 0.8));
+                    const inputEl = e.currentTarget;
+                    const file = inputEl.files?.[0];
+                    if (!file) return;
+                    setUploadError(null);
+                    setUploadingMedia(true);
+                    try {
+                      setMediaUrl(await compressImageFile(file, 900, 0.72));
+                    } catch (err) {
+                      setUploadError(err instanceof Error ? err.message : 'Could not load selected image.');
+                    } finally {
+                      setUploadingMedia(false);
+                      inputEl.value = '';
                     }
                   }}
                 />
               </label>
             </div>
+            {uploadError && (
+              <p className="mb-2 text-xs text-rose-300">{uploadError}</p>
+            )}
+            {mediaUrl && (
+              <div className="mb-2 overflow-hidden rounded-2xl border border-white/10 bg-slate-900">
+                <img src={mediaUrl} alt="Preview" className="h-32 w-full object-cover" />
+              </div>
+            )}
             <div className="mb-2 flex flex-wrap gap-2">
               {PRESET_MEDIA.map((preset) => (
                 <button

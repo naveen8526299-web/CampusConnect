@@ -1,5 +1,5 @@
-import React from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import React, { Suspense, lazy } from 'react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, Clock, ShieldCheck, Sparkles } from 'lucide-react';
 import { MobileNav } from './components/layout/MobileNav';
@@ -7,18 +7,37 @@ import { SidebarNav } from './components/layout/SidebarNav';
 import { AuthModal } from './components/ui/AuthModal';
 import { CreatePostModal } from './components/ui/CreatePostModal';
 import { StoryViewerModal } from './components/ui/StoryViewerModal';
-import { CampusHubView } from './components/views/CampusHubView';
-import { ExplorePeopleView } from './components/views/ExplorePeopleView';
 import { FeedView } from './components/views/FeedView';
-import { GeminiAssistantView } from './components/views/GeminiAssistantView';
-import { HackathonsView } from './components/views/HackathonsView';
-import { LearningHubsView } from './components/views/LearningHubsView';
 import { MessagesView } from './components/views/MessagesView';
-import { ProfileView } from './components/views/ProfileView';
-import { ReelsView } from './components/views/ReelsView';
-import { StudyProductivityView } from './components/views/StudyProductivityView';
-import { WorldSnapMapView } from './components/views/WorldSnapMapView';
 import { CampusProvider, useCampus } from './context/CampusContext';
+
+const CampusHubView = lazy(() =>
+  import('./components/views/CampusHubView').then((m) => ({ default: m.CampusHubView }))
+);
+const ExplorePeopleView = lazy(() =>
+  import('./components/views/ExplorePeopleView').then((m) => ({ default: m.ExplorePeopleView }))
+);
+const GeminiAssistantView = lazy(() =>
+  import('./components/views/GeminiAssistantView').then((m) => ({ default: m.GeminiAssistantView }))
+);
+const HackathonsView = lazy(() =>
+  import('./components/views/HackathonsView').then((m) => ({ default: m.HackathonsView }))
+);
+const LearningHubsView = lazy(() =>
+  import('./components/views/LearningHubsView').then((m) => ({ default: m.LearningHubsView }))
+);
+const ProfileView = lazy(() =>
+  import('./components/views/ProfileView').then((m) => ({ default: m.ProfileView }))
+);
+const ReelsView = lazy(() =>
+  import('./components/views/ReelsView').then((m) => ({ default: m.ReelsView }))
+);
+const StudyProductivityView = lazy(() =>
+  import('./components/views/StudyProductivityView').then((m) => ({ default: m.StudyProductivityView }))
+);
+const WorldSnapMapView = lazy(() =>
+  import('./components/views/WorldSnapMapView').then((m) => ({ default: m.WorldSnapMapView }))
+);
 
 const CampusShell: React.FC = () => {
   const {
@@ -30,16 +49,16 @@ const CampusShell: React.FC = () => {
     setIsAuthModalOpen,
   } = useCampus();
 
-  const location = useLocation();
-
   return (
     <div className="relative min-h-screen bg-[#060812] text-slate-100">
-      {/* Quiet Luxury 3D Aurora Depth Backdrop */}
-      <div className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute -left-32 -top-32 h-[420px] w-[420px] rounded-full bg-fuchsia-600/15 blur-[135px]" />
-        <div className="absolute right-[-100px] top-[15%] h-[460px] w-[460px] rounded-full bg-violet-600/14 blur-[145px]" />
-        <div className="absolute bottom-[-120px] left-[35%] h-[380px] w-[380px] rounded-full bg-cyan-500/12 blur-[135px]" />
-      </div>
+      {/* Lightweight GPU-friendly Ambient Depth Backdrop */}
+      <div
+        className="pointer-events-none fixed inset-0"
+        style={{
+          backgroundImage:
+            'radial-gradient(620px circle at 10% 10%, rgba(192,38,211,0.12), transparent 65%), radial-gradient(680px circle at 92% 20%, rgba(124,58,237,0.11), transparent 65%), radial-gradient(600px circle at 45% 95%, rgba(6,182,212,0.10), transparent 65%)',
+        }}
+      />
 
       <div className="relative z-10 flex min-h-screen flex-col lg:flex-row">
         <SidebarNav />
@@ -90,31 +109,29 @@ const CampusShell: React.FC = () => {
               </div>
             )}
 
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={location.pathname}
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.2 }}
-              >
-                <Routes>
-                  <Route path="/" element={<Navigate to="/feed" replace />} />
-                  <Route path="/feed" element={<FeedView />} />
-                  <Route path="/connect" element={<ExplorePeopleView />} />
-                  <Route path="/world-map" element={<WorldSnapMapView />} />
-                  <Route path="/reels" element={<ReelsView />} />
-                  <Route path="/hubs" element={<LearningHubsView />} />
-                  <Route path="/messages" element={<MessagesView />} />
-                  <Route path="/hackathons" element={<HackathonsView />} />
-                  <Route path="/study" element={<StudyProductivityView />} />
-                  <Route path="/campus-hub" element={<CampusHubView />} />
-                  <Route path="/gemini" element={<GeminiAssistantView />} />
-                  <Route path="/profile" element={<ProfileView />} />
-                  <Route path="*" element={<Navigate to="/feed" replace />} />
-                </Routes>
-              </motion.div>
-            </AnimatePresence>
+            <Suspense
+              fallback={
+                <div className="mx-auto max-w-6xl rounded-3xl border border-white/10 bg-white/[0.03] p-8 text-center text-xs text-slate-400">
+                  Loading view...
+                </div>
+              }
+            >
+              <Routes>
+                <Route path="/" element={<Navigate to="/feed" replace />} />
+                <Route path="/feed" element={<FeedView />} />
+                <Route path="/connect" element={<ExplorePeopleView />} />
+                <Route path="/world-map" element={<WorldSnapMapView />} />
+                <Route path="/reels" element={<ReelsView />} />
+                <Route path="/hubs" element={<LearningHubsView />} />
+                <Route path="/messages" element={<MessagesView />} />
+                <Route path="/hackathons" element={<HackathonsView />} />
+                <Route path="/study" element={<StudyProductivityView />} />
+                <Route path="/campus-hub" element={<CampusHubView />} />
+                <Route path="/gemini" element={<GeminiAssistantView />} />
+                <Route path="/profile" element={<ProfileView />} />
+                <Route path="*" element={<Navigate to="/feed" replace />} />
+              </Routes>
+            </Suspense>
           </main>
         </div>
       </div>

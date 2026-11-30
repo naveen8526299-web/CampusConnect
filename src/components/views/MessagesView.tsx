@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   BadgeCheck,
   BellOff,
   BookOpen,
@@ -24,6 +25,7 @@ import {
 } from 'lucide-react';
 import { useCampus } from '../../context/CampusContext';
 import { askGeminiAssistant } from '../../lib/api';
+import { compressImageFile } from '../../lib/imageUtils';
 import type { DirectMessage, MessageThread } from '../../types/campus';
 import { SmartImage } from '../ui/SmartImage';
 
@@ -63,6 +65,7 @@ export const MessagesView: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [threadFilter, setThreadFilter] = useState<ThreadCategoryFilter>('all');
   const [suggesting, setSuggesting] = useState(false);
+  const [mobileShowChat, setMobileShowChat] = useState(false);
 
   // New Chat / Group Discussion / Make Team modals
   const [showNewModal, setShowNewModal] = useState(false);
@@ -87,6 +90,7 @@ export const MessagesView: React.FC = () => {
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [screenStream, setScreenStream] = useState<MediaStream | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const visibleThreads = threads.filter((th) => {
     if (threadFilter === 'direct') return th.type === 'direct';
@@ -113,6 +117,10 @@ export const MessagesView: React.FC = () => {
       videoRef.current.srcObject = screenStream;
     }
   }, [screenStream]);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [activeThread?.id, threadMessages.length]);
 
   const stopScreenShare = () => {
     screenStream?.getTracks().forEach((t) => t.stop());
@@ -212,7 +220,11 @@ export const MessagesView: React.FC = () => {
   return (
     <div className="mx-auto grid h-[calc(100vh-8rem)] max-w-6xl grid-cols-1 overflow-hidden rounded-3xl border border-white/10 glass-3d md:grid-cols-12">
       {/* Threads List & Room Categories */}
-      <div className="flex flex-col border-b border-white/10 md:col-span-4 md:border-b-0 md:border-r">
+      <div
+        className={`${
+          mobileShowChat ? 'hidden md:flex' : 'flex'
+        } min-h-0 flex-col border-b border-white/10 md:col-span-4 md:border-b-0 md:border-r`}
+      >
         <div className="space-y-2.5 border-b border-white/10 p-4">
           <div className="flex items-center justify-between gap-2">
             <div>
@@ -251,16 +263,20 @@ export const MessagesView: React.FC = () => {
           </div>
         </div>
 
-        <div className="max-h-60 flex-1 overflow-y-auto p-2 md:max-h-none">
+        <div className="flex-1 overflow-y-auto p-2">
           {visibleThreads.map((th) => {
             const pId = th.participantIds.find((id) => id !== currentUser.id);
             const pUser = users.find((u) => u.id === pId);
             const active = th.id === activeThread?.id;
+            const lastMsg = [...messages].reverse().find((m) => m.threadId === th.id);
 
             return (
               <button
                 key={th.id}
-                onClick={() => setActiveThreadId(th.id)}
+                onClick={() => {
+                  setActiveThreadId(th.id);
+                  setMobileShowChat(true);
+                }}
                 className={`mb-1 flex w-full items-center gap-3 rounded-2xl p-3 text-left transition ${
                   active ? 'bg-fuchsia-500/20 ring-1 ring-fuchsia-500/40' : 'hover:bg-white/[0.05]'
                 }`}
@@ -285,10 +301,12 @@ export const MessagesView: React.FC = () => {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-1">
                     <span className="truncate text-sm font-bold text-white">{th.title}</span>
-                    <span className="shrink-0 text-[10px] text-slate-400">{th.lastActivity}</span>
+                    <span className="shrink-0 text-[10px] text-slate-400">
+                      {lastMsg?.createdAt || th.lastActivity}
+                    </span>
                   </div>
                   <p className="truncate text-xs text-slate-400">
-                    {threadSubtitle(th, pUser?.handle)}
+                    {lastMsg ? lastMsg.body : threadSubtitle(th, pUser?.handle)}
                     {th.muted ? ' • Muted' : ''}
                   </p>
                 </div>
@@ -311,12 +329,20 @@ export const MessagesView: React.FC = () => {
       </div>
 
       {/* Active Conversation & Live Study Room */}
-      <div className="flex min-h-0 flex-col md:col-span-8">
+      <div className={`${mobileShowChat ? 'flex' : 'hidden md:flex'} min-h-0 flex-col md:col-span-8`}>
         {activeThread ? (
           <>
             {/* Top Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-5 py-3.5">
-              <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-4 py-3.5 sm:px-5">
+              <div className="flex items-center gap-2.5 sm:gap-3">
+                <button
+                  type="button"
+                  onClick={() => setMobileShowChat(false)}
+                  className="rounded-full bg-white/10 p-1.5 text-slate-200 md:hidden"
+                  aria-label="Back to chats"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                </button>
                 {activeThread.type !== 'direct' ? (
                   <div className="ig-btn-gradient flex h-10 w-10 items-center justify-center rounded-full">
                     {threadIcon(activeThread.type)}
@@ -559,9 +585,16 @@ export const MessagesView: React.FC = () => {
                     className={`group flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
                   >
                     {!isMine && (
-                      <span className="mb-1 text-[10px] font-semibold text-slate-400">
-                        {sender?.fullName} {sender?.department ? `• ${sender.department}` : ''}
-                      </span>
+                      <div className="mb-1 flex items-center gap-1.5">
+                        <SmartImage
+                          src={sender?.avatarUrl || ''}
+                          alt={sender?.fullName || 'Peer'}
+                          className="h-4 w-4 rounded-full object-cover"
+                        />
+                        <span className="text-[10px] font-semibold text-slate-400">
+                          {sender?.fullName} {sender?.department ? `• ${sender.department}` : ''}
+                        </span>
+                      </div>
                     )}
                     <div
                       className={`max-w-[78%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
@@ -574,6 +607,14 @@ export const MessagesView: React.FC = () => {
                         <span className={`mb-1.5 inline-block rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${needBadge.badge}`}>
                           {needBadge.label}
                         </span>
+                      )}
+                      {msg.attachment?.kind === 'image' && msg.attachment.previewUrl && (
+                        <img
+                          src={msg.attachment.previewUrl}
+                          alt={msg.attachment.name}
+                          loading="lazy"
+                          className="mb-2 max-h-56 w-full rounded-xl object-cover"
+                        />
                       )}
                       <p>{msg.body}</p>
                       {msg.attachment && (
@@ -595,7 +636,7 @@ export const MessagesView: React.FC = () => {
                           {msg.reactions.join(' ')}
                         </span>
                       )}
-                      <div className="hidden gap-1 group-hover:flex">
+                      <div className="flex gap-1 opacity-75 sm:opacity-0 sm:group-hover:opacity-100">
                         <button onClick={() => reactToMessage(msg.id, '🔥')} className="text-[11px] hover:scale-125">
                           🔥
                         </button>
@@ -617,6 +658,7 @@ export const MessagesView: React.FC = () => {
                   </div>
                 );
               })}
+              <div ref={messagesEndRef} />
             </div>
 
             {/* Composer with Need/Offer Type Selector */}
@@ -647,24 +689,43 @@ export const MessagesView: React.FC = () => {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <label
-                  title="Attach PDF, Code, or Document"
+                  title="Attach Photo, PDF, Code, or Document"
                   className="cursor-pointer rounded-full border border-white/10 bg-white/5 p-2.5 text-slate-300 hover:bg-white/15"
                 >
                   <FileText className="h-4 w-4" />
                   <input
                     type="file"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
+                    className="sr-only"
+                    onChange={async (e) => {
+                      const inputEl = e.currentTarget;
+                      const file = inputEl.files?.[0];
                       if (!file) return;
                       const ext = file.name.split('.').pop()?.toLowerCase() || '';
+                      const isImg =
+                        file.type.startsWith('image/') ||
+                        ['png', 'jpg', 'jpeg', 'webp'].includes(ext);
                       const kind = ['ts', 'tsx', 'js', 'py', 'c', 'cpp', 'json'].includes(ext)
                         ? 'code'
-                        : ['png', 'jpg', 'jpeg', 'webp'].includes(ext)
+                        : isImg
                         ? 'image'
                         : 'pdf';
-                      sendMessage(activeThread.id, `Shared file: ${file.name}`, { name: file.name, kind }, needType);
-                      e.target.value = '';
+                      let previewUrl: string | undefined;
+                      if (isImg) {
+                        try {
+                          previewUrl = await compressImageFile(file, 720, 0.7);
+                        } catch {
+                          showToast('Could not process image file.');
+                          inputEl.value = '';
+                          return;
+                        }
+                      }
+                      sendMessage(
+                        activeThread.id,
+                        isImg ? `Sent photo: ${file.name}` : `Shared file: ${file.name}`,
+                        { name: file.name, kind, previewUrl },
+                        needType
+                      );
+                      inputEl.value = '';
                     }}
                   />
                 </label>

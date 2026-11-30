@@ -51,15 +51,17 @@ export const StoryViewerModal: React.FC = () => {
   const handleSendReply = (e: React.FormEvent) => {
     e.preventDefault();
     if (!replyText.trim()) return;
+    const msgText = `Replied to story "${activeStory.title}": ${replyText.trim()}`;
     const existing = threads.find(
       (t) => t.type === 'direct' && t.participantIds.includes(author.id)
     );
     if (existing) {
-      sendMessage(existing.id, `Replied to story "${activeStory.title}": ${replyText}`);
+      sendMessage(existing.id, msgText);
     } else {
-      openDirectChatWithUser(author.id);
+      openDirectChatWithUser(author.id, msgText);
     }
     setReplyText('');
+    setViewingStoryId(null);
     showToast(`Reply sent to ${author.fullName}!`);
   };
 
