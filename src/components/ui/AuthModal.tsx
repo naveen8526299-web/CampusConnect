@@ -5,6 +5,8 @@ import {
   Camera,
   CheckCircle2,
   CreditCard,
+  Eye,
+  EyeOff,
   KeyRound,
   Lock,
   Phone,
@@ -23,6 +25,7 @@ interface RegistrationDraft {
   regStep?: 1 | 2 | 3;
   regPhone?: string;
   regOtp?: string;
+  regOtpToken?: string | null;
   regOtpHint?: string | null;
   fullName?: string;
   handle?: string;
@@ -53,6 +56,7 @@ export const AuthModal: React.FC = () => {
     setIsAuthModalOpen,
     isSignedOut,
     colleges,
+    cloudStatus,
     loginSuccessApply,
     submitStudentRegistration,
     showToast,
@@ -64,18 +68,22 @@ export const AuthModal: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [otpBusy, setOtpBusy] = useState(false);
   const [uploadingDocKey, setUploadingDocKey] = useState<string | null>(null);
+  const [showLoginPass, setShowLoginPass] = useState(false);
+  const [showRegPass, setShowRegPass] = useState(false);
 
   // Login state (no pre-filled passwords in production)
   const [loginPhone, setLoginPhone] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [useOtp2FA, setUseOtp2FA] = useState(false);
   const [loginOtp, setLoginOtp] = useState('');
+  const [loginOtpToken, setLoginOtpToken] = useState<string | null>(null);
   const [demoOtpHint, setDemoOtpHint] = useState<string | null>(null);
 
   // Verified Registration state (restored from sessionStorage if mobile camera reloads tab)
   const [regStep, setRegStep] = useState<1 | 2 | 3>(initialDraft.regStep || 1);
   const [regPhone, setRegPhone] = useState(initialDraft.regPhone || '');
   const [regOtp, setRegOtp] = useState(initialDraft.regOtp || '');
+  const [regOtpToken, setRegOtpToken] = useState<string | null>(initialDraft.regOtpToken || null);
   const [regOtpHint, setRegOtpHint] = useState<string | null>(initialDraft.regOtpHint || null);
   const [regPassword, setRegPassword] = useState('');
   const [fullName, setFullName] = useState(initialDraft.fullName || '');
@@ -102,6 +110,7 @@ export const AuthModal: React.FC = () => {
         regStep,
         regPhone,
         regOtp,
+        regOtpToken,
         regOtpHint,
         fullName,
         handle,
@@ -125,6 +134,7 @@ export const AuthModal: React.FC = () => {
     regStep,
     regPhone,
     regOtp,
+    regOtpToken,
     regOtpHint,
     fullName,
     handle,
@@ -152,9 +162,11 @@ export const AuthModal: React.FC = () => {
         return;
       }
       if (forRegister) {
+        setRegOtpToken(res.otpToken || null);
         setRegOtpHint(res.demoOtp || null);
         if (res.demoOtp) setRegOtp(res.demoOtp);
       } else {
+        setLoginOtpToken(res.otpToken || null);
         setDemoOtpHint(res.demoOtp || null);
         if (res.demoOtp) setLoginOtp(res.demoOtp);
       }
@@ -171,7 +183,12 @@ export const AuthModal: React.FC = () => {
     setErrorMsg(null);
     setBusy(true);
     try {
-      const data = await loginWithPhoneApi(loginPhone, loginPassword, useOtp2FA ? loginOtp : undefined);
+      const data = await loginWithPhoneApi(
+        loginPhone,
+        loginPassword,
+        useOtp2FA ? loginOtp : undefined,
+        useOtp2FA ? loginOtpToken || undefined : undefined
+      );
       try {
         sessionStorage.removeItem(AUTH_DRAFT_KEY);
       } catch {
@@ -252,6 +269,7 @@ export const AuthModal: React.FC = () => {
       const apiResult = await registerVerifiedStudentApi({
         phone: regPhone,
         otp: regOtp,
+        otpToken: regOtpToken || undefined,
         password: regPassword,
         fullName,
         handle,
@@ -349,6 +367,13 @@ export const AuthModal: React.FC = () => {
           ))}
         </div>
 
+        {!cloudStatus.cloudPersistent && (
+          <div className="mb-4 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-[11px] text-amber-200">
+            <strong>Cloud DB Notice:</strong> Cloud storage is currently paused ({cloudStatus.storage}).
+            Connect <strong>Neon Postgres</strong>, <strong>Upstash Redis</strong>, or <strong>Supabase</strong> in Vercel Storage so registered student logins stay saved across all devices.
+          </div>
+        )}
+
         {errorMsg && (
           <div className="mb-4 rounded-2xl border border-rose-500/35 bg-rose-500/15 px-4 py-2.5 text-xs font-medium text-rose-200">
             {errorMsg}
@@ -365,6 +390,9 @@ export const AuthModal: React.FC = () => {
                   <Phone className="h-4 w-4 text-cyan-400" />
                   <input
                     required
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
                     value={loginPhone}
                     onChange={(e) => setLoginPhone(e.target.value)}
                     placeholder="10-digit mobile number"
@@ -379,12 +407,21 @@ export const AuthModal: React.FC = () => {
                   <KeyRound className="h-4 w-4 text-fuchsia-400" />
                   <input
                     required
-                    type="password"
+                    type={showLoginPass ? 'text' : 'password'}
+                    autoComplete="current-password"
                     value={loginPassword}
                     onChange={(e) => setLoginPassword(e.target.value)}
                     placeholder="Enter password"
                     className="w-full bg-transparent text-sm text-white focus:outline-none"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowLoginPass((v) => !v)}
+                    className="text-slate-400 hover:text-white"
+                    aria-label={showLoginPass ? 'Hide password' : 'Show password'}
+                  >
+                    {showLoginPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
                 </div>
               </div>
 
@@ -478,6 +515,9 @@ export const AuthModal: React.FC = () => {
                 <div className="flex gap-2">
                   <input
                     required
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
                     value={regPhone}
                     onChange={(e) => setRegPhone(e.target.value)}
                     placeholder="10-digit Mobile Number"
@@ -504,14 +544,25 @@ export const AuthModal: React.FC = () => {
                   placeholder="Enter 6-digit OTP"
                   className="w-full rounded-2xl border border-white/10 bg-slate-900/80 px-4 py-2.5 text-sm text-white"
                 />
-                <input
-                  required
-                  type="password"
-                  value={regPassword}
-                  onChange={(e) => setRegPassword(e.target.value)}
-                  placeholder="Create Password (min 6 chars)"
-                  className="w-full rounded-2xl border border-white/10 bg-slate-900/80 px-4 py-2.5 text-sm text-white"
-                />
+                <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-slate-900/80 px-4 py-2.5">
+                  <input
+                    required
+                    type={showRegPass ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    value={regPassword}
+                    onChange={(e) => setRegPassword(e.target.value)}
+                    placeholder="Create Password (min 6 chars)"
+                    className="w-full bg-transparent text-sm text-white focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowRegPass((v) => !v)}
+                    className="text-slate-400 hover:text-white"
+                    aria-label={showRegPass ? 'Hide password' : 'Show password'}
+                  >
+                    {showRegPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
                 <button
                   type="button"
                   onClick={() => {

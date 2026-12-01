@@ -232,3 +232,17 @@ create policy "Safety check-ins visible only to explicit shared contacts before 
   on safety_checkins for select using (
     expires_at > now() and (user_id = auth.uid() or auth.uid() = any(shared_with))
   );
+
+-- 8. CampusVerse Backend Fast Key-Value Store (used automatically by server/index.js)
+create table if not exists campusverse_kv (
+  key text primary key,
+  value jsonb not null,
+  updated_at timestamptz not null default now()
+);
+
+alter table campusverse_kv enable row level security;
+drop policy if exists "CampusVerse backend kv access" on campusverse_kv;
+create policy "CampusVerse backend kv access"
+  on campusverse_kv for all
+  using (true)
+  with check (true);

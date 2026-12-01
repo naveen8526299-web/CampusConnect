@@ -7,7 +7,9 @@ export interface AiAssistResponse {
   privacyNotice: string;
 }
 
-export async function requestOtpApi(phone: string): Promise<{ sent: boolean; demoOtp?: string; error?: string }> {
+export async function requestOtpApi(
+  phone: string
+): Promise<{ sent: boolean; demoOtp?: string; otpToken?: string; error?: string }> {
   try {
     const res = await fetch('/api/auth/request-otp', {
       method: 'POST',
@@ -18,8 +20,7 @@ export async function requestOtpApi(phone: string): Promise<{ sent: boolean; dem
     if (!res.ok) return { sent: false, error: data.error || 'Failed to send OTP' };
     return data;
   } catch {
-    const fallbackOtp = String(Math.floor(100000 + Math.random() * 900000));
-    return { sent: true, demoOtp: fallbackOtp };
+    return { sent: false, error: 'Could not reach OTP verification server. Check your connection.' };
   }
 }
 
@@ -37,11 +38,16 @@ export interface AuthUserSummary {
   verificationStatus: string;
 }
 
-export async function loginWithPhoneApi(phone: string, password: string, otp?: string) {
+export async function loginWithPhoneApi(
+  phone: string,
+  password: string,
+  otp?: string,
+  otpToken?: string
+) {
   const res = await fetch('/api/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ phone, password, otp }),
+    body: JSON.stringify({ phone, password, otp, otpToken }),
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'Login failed');
@@ -51,6 +57,7 @@ export async function loginWithPhoneApi(phone: string, password: string, otp?: s
 export async function registerVerifiedStudentApi(payload: {
   phone: string;
   otp: string;
+  otpToken?: string;
   password: string;
   fullName: string;
   handle?: string;

@@ -91,7 +91,8 @@ describe('Auth, Tenant Isolation & AI API Integration', () => {
       body: JSON.stringify({ phone: uniquePhone }),
     });
     assert.equal(otpRes.status, 200);
-    const { demoOtp } = await otpRes.json();
+    const { demoOtp, otpToken } = await otpRes.json();
+    assert.ok(otpToken);
 
     const regRes = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
@@ -99,6 +100,7 @@ describe('Auth, Tenant Isolation & AI API Integration', () => {
       body: JSON.stringify({
         phone: uniquePhone,
         otp: demoOtp,
+        otpToken,
         password: 'MySecretPassword1!',
         fullName: 'Test Student',
         collegeId: 'col-horizon',
@@ -116,6 +118,22 @@ describe('Auth, Tenant Isolation & AI API Integration', () => {
     const regData = await regRes.json();
     assert.equal(regData.user.verificationStatus, 'pending_verification');
     assert.equal(regData.user.selfieDataUrl, undefined);
+
+    // Verify newly registered student can immediately log in again with SAME mobile (even +91 formatted) & password
+    const reloginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: `+91 ${uniquePhone}`, password: 'MySecretPassword1!' }),
+    });
+    assert.equal(reloginRes.status, 200);
+    const reloginData = await reloginRes.json();
+    assert.equal(reloginData.user.userId, regData.user.userId);
+    assert.equal(reloginData.user.fullName, 'Test Student');
+
+    const sessAfterReg = await fetch(`${baseUrl}/api/auth/session`, {
+      headers: { Authorization: `Bearer ${reloginData.token}` },
+    });
+    assert.equal(sessAfterReg.status, 200);
 
     // Forged unauthenticated admin review must fail with 401
     const unauthReview = await fetch(`${baseUrl}/api/admin/verifications/${regData.user.userId}/review`, {

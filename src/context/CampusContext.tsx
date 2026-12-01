@@ -396,6 +396,8 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const localWriteLockUntilRef = useRef<number>(0);
   const lastServerVersionRef = useRef<number | null>(null);
   const skipNextCloudPushRef = useRef<boolean>(false);
+  const currentUserIdRef = useRef<string>(currentUserId);
+  currentUserIdRef.current = currentUserId;
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [viewingStoryId, setViewingStoryId] = useState<string | null>(null);
@@ -533,7 +535,15 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (s) {
       if (Array.isArray(s.colleges)) setColleges(mergeCollegesById(s.colleges));
       if (Array.isArray(s.users)) {
-        setUsers(mergeRegisteredMembersIntoUsers(mergeUsersWithSeed(s.users), registeredMembers));
+        setUsers((prev) => {
+          const merged = mergeRegisteredMembersIntoUsers(mergeUsersWithSeed(s.users), registeredMembers);
+          const activeId = currentUserIdRef.current;
+          const activeLocal = prev.find((u) => u.id === activeId);
+          if (activeLocal && !merged.some((u) => u.id === activeId)) {
+            return [activeLocal, ...merged];
+          }
+          return merged;
+        });
       } else if (registeredMembers.length > 0) {
         setUsers((prev) => mergeRegisteredMembersIntoUsers(prev, registeredMembers));
       }

@@ -234,6 +234,18 @@ function getUpstashConfig() {
   return url && token ? { url: url.replace(/\/$/, ''), token } : null;
 }
 
+function getSupabaseConfig() {
+  if (isIsolatedTestDb) return null;
+  const url = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
+  const key = (
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    ''
+  ).trim();
+  return url && key ? { url: url.replace(/\/$/, ''), key } : null;
+}
+
 function hasActiveBlob() {
   if (isIsolatedTestDb) return false;
   return Boolean(process.env.BLOB_READ_WRITE_TOKEN) && !blobSuspended;
@@ -242,13 +254,18 @@ function hasActiveBlob() {
 function getStorageDriver() {
   if (getPostgresUrl()) return 'postgres';
   if (getUpstashConfig()) return 'upstash-redis';
+  if (getSupabaseConfig()) return 'supabase-rest';
   if (hasActiveBlob()) return 'vercel-private-blob';
   if (blobSuspended) return 'blob-suspended-local-fallback';
   return 'local-json-file';
 }
 
 function isCloudPersistent() {
-  return Boolean(getPostgresUrl() || getUpstashConfig() || hasActiveBlob());
+  return Boolean(getPostgresUrl() || getUpstashConfig() || getSupabaseConfig() || hasActiveBlob());
+}
+
+function hashOtpCode(phone, code) {
+  return crypto.createHmac('sha256', AUTH_SECRET).update(`${phone}:${code}`).digest('hex');
 }
 
 async function ensurePgPool() {
@@ -385,7 +402,32 @@ async function syncStoreFromCloud(force = false) {
       return;
     }
 
-    // 3. Vercel Private Blob (with automatic suspended-store circuit breaker)
+    // 3. Supabase REST Table (campusverse_kv)
+    if (getSupabaseConfig()) {
+      const cfg = getSupabaseConfig();
+      const res = await fetch(
+        `${cfg.url}/rest/v1/campusverse_kv?key=eq.${encodeURIComponent(CLOUD_KEY)}&select=value&limit=1`,
+        {
+          headers: {
+            apikey: cfg.key,
+            Authorization: `Bearer ${cfg.key}`,
+          },
+        }
+      );
+      if (res.ok) {
+        const rows = await res.json();
+        if (rows?.[0]?.value) {
+          if (applyRemoteStore(store, rows[0].value)) saveStore(store);
+        } else {
+          await persistStore(store);
+        }
+        lastCloudSyncAt = Date.now();
+        return;
+      }
+      throw new Error(`Supabase REST HTTP ${res.status}`);
+    }
+
+    // 4. Vercel Private Blob (with automatic suspended-store circuit breaker)
     if (hasActiveBlob()) {
       const result = await getBlob(BLOB_DB_KEY, { access: 'private', useCache: false });
       if (result && result.statusCode === 200 && result.stream) {
@@ -425,6 +467,23 @@ async function persistStore(targetStore = store) {
 
     if (getUpstashConfig()) {
       await upstashCommand(['SET', CLOUD_KEY, JSON.stringify(targetStore)]);
+      lastCloudSyncAt = Date.now();
+      return;
+    }
+
+    if (getSupabaseConfig()) {
+      const cfg = getSupabaseConfig();
+      const res = await fetch(`${cfg.url}/rest/v1/campusverse_kv?on_conflict=key`, {
+        method: 'POST',
+        headers: {
+          apikey: cfg.key,
+          Authorization: `Bearer ${cfg.key}`,
+          'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates',
+        },
+        body: JSON.stringify({ key: CLOUD_KEY, value: targetStore, updated_at: new Date().toISOString() }),
+      });
+      if (!res.ok) throw new Error(`Supabase REST upsert HTTP ${res.status}`);
       lastCloudSyncAt = Date.now();
       return;
     }
@@ -489,6 +548,27 @@ function recordAudit(collegeId, actorName, actorRole, action, targetResource) {
 // ============================================================================
 // Authentication & Verified Student Registration Endpoints
 // ============================================================================
+function verifyOtpChallenge(phone, submittedOtp, otpToken) {
+  const code = String(submittedOtp || '').trim();
+  if (!code) return false;
+  const storedOtp = otpStore.get(phone) || store.pendingOtps?.[phone];
+  if (storedOtp && storedOtp.expiresAt >= Date.now() && storedOtp.code === code) {
+    return true;
+  }
+  if (otpToken) {
+    const parsed = verifySessionToken(otpToken);
+    if (
+      parsed &&
+      parsed.purpose === 'otp' &&
+      parsed.phone === phone &&
+      parsed.codeHash === hashOtpCode(phone, code)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 app.post('/api/auth/request-otp', async (req, res) => {
   const phone = normalizePhone(req.body?.phone);
   if (phone.length < 10) {
@@ -498,16 +578,22 @@ app.post('/api/auth/request-otp', async (req, res) => {
     return res.status(429).json({ error: 'Too many OTP requests. Please wait a minute.' });
   }
   const code = String(Math.floor(100000 + Math.random() * 900000));
-  const otpPayload = { code, expiresAt: Date.now() + 5 * 60_000 };
+  const otpPayload = { code, expiresAt: Date.now() + 10 * 60_000 };
   otpStore.set(phone, otpPayload);
   if (!store.pendingOtps) store.pendingOtps = {};
   store.pendingOtps[phone] = otpPayload;
+  const otpToken = signSessionToken({
+    purpose: 'otp',
+    phone,
+    codeHash: hashOtpCode(phone, code),
+  });
   await persistStore(store);
   recordAudit('platform', `••••${phone.slice(-4)}`, 'guest', 'OTP_REQUESTED', 'Mobile OTP verification');
   return res.json({
     sent: true,
-    expiresInSeconds: 300,
+    expiresInSeconds: 600,
     demoOtp: code,
+    otpToken,
     message: 'OTP generated. Enter the 6-digit verification code.',
   });
 });
@@ -517,6 +603,7 @@ app.post('/api/auth/register', async (req, res) => {
   const {
     phone: rawPhone,
     otp,
+    otpToken,
     password,
     fullName,
     handle,
@@ -543,8 +630,7 @@ app.post('/api/auth/register', async (req, res) => {
     return res.status(400).json({ error: 'Selfie, ID front, and ID back uploads are required for verification.' });
   }
 
-  const storedOtp = otpStore.get(phone) || store.pendingOtps?.[phone];
-  if (!storedOtp || storedOtp.expiresAt < Date.now() || storedOtp.code !== String(otp || '').trim()) {
+  if (!verifyOtpChallenge(phone, otp, otpToken)) {
     return res.status(401).json({ error: 'Invalid or expired OTP code. Request a fresh OTP.' });
   }
 
@@ -650,7 +736,10 @@ app.post('/api/auth/register', async (req, res) => {
   recordAudit(collegeId, account.fullName, 'student', 'SUBMITTED_ID_VERIFICATION', `${account.department} • ${account.rollNumber}`);
   await persistStore(store);
 
-  const token = signSessionToken({ userId, phone, role: 'student', collegeId });
+  const token = signSessionToken({
+    ...sanitizePublicAccount(account),
+    phone: account.phone,
+  });
   return res.status(201).json({
     token,
     user: sanitizePublicAccount(account),
@@ -664,37 +753,48 @@ app.post('/api/auth/login', async (req, res) => {
   const phone = normalizePhone(req.body?.phone);
   const password = String(req.body?.password || '');
   const otp = String(req.body?.otp || '').trim();
+  const otpToken = req.body?.otpToken;
 
   if (!checkRateLimit(`login:${phone}`, 25, 60_000)) {
     return res.status(429).json({ error: 'Too many login attempts. Please wait a minute.' });
   }
 
   const account = store.authUsers[phone];
-  if (!account || !verifyPassword(password, account.passwordHash)) {
-    recordAudit('platform', phone ? `••••${phone.slice(-4)}` : 'unknown', 'guest', 'LOGIN_FAILED', 'Invalid mobile or password');
+  if (!account) {
+    recordAudit('platform', phone ? `••••${phone.slice(-4)}` : 'unknown', 'guest', 'LOGIN_FAILED', 'Account not found');
     await persistStore(store);
-    return res.status(401).json({ error: 'Invalid mobile number or password.' });
+    return res.status(401).json({
+      error: isCloudPersistent()
+        ? 'Invalid mobile number or password.'
+        : 'Account not found on this server instance because Vercel cloud database storage is disconnected (Blob quota suspended). Connect Neon Postgres, Upstash Redis, or Supabase in Vercel Storage.',
+    });
   }
 
-  if (otp) {
-    const storedOtp = otpStore.get(phone) || store.pendingOtps?.[phone];
-    if (!storedOtp || storedOtp.expiresAt < Date.now() || storedOtp.code !== otp) {
-      return res.status(401).json({ error: 'Invalid or expired OTP verification code.' });
-    }
-    otpStore.delete(phone);
-    if (store.pendingOtps) delete store.pendingOtps[phone];
+  if (!verifyPassword(password, account.passwordHash)) {
+    recordAudit('platform', phone ? `••••${phone.slice(-4)}` : 'unknown', 'guest', 'LOGIN_FAILED', 'Invalid password');
+    await persistStore(store);
+    return res.status(401).json({ error: 'Incorrect password for this mobile number.' });
   }
+
+  if (otp && !verifyOtpChallenge(phone, otp, otpToken)) {
+    return res.status(401).json({ error: 'Invalid or expired OTP verification code.' });
+  }
+  otpStore.delete(phone);
+  if (store.pendingOtps) delete store.pendingOtps[phone];
 
   const token = signSessionToken({
-    userId: account.userId,
+    ...sanitizePublicAccount(account),
     phone: account.phone,
-    role: account.role,
-    collegeId: account.collegeId,
   });
 
   recordAudit(account.collegeId, account.fullName, account.role, 'AUTH_LOGIN_SUCCESS', 'Signed session issued');
   await persistStore(store);
-  return res.json({ token, user: sanitizePublicAccount(account) });
+  return res.json({
+    token,
+    user: sanitizePublicAccount(account),
+    storage: getStorageDriver(),
+    cloudPersistent: isCloudPersistent(),
+  });
 });
 
 app.get('/api/auth/session', async (req, res) => {
@@ -704,7 +804,12 @@ app.get('/api/auth/session', async (req, res) => {
   const session = verifySessionToken(token);
   if (!session) return res.status(401).json({ error: 'Invalid or expired session.' });
   const account = Object.values(store.authUsers).find((u) => u.userId === session.userId);
-  if (!account) return res.status(404).json({ error: 'User no longer exists.' });
+  if (!account) {
+    if (!isCloudPersistent() && session.fullName && session.collegeId) {
+      return res.json({ user: sanitizePublicAccount(session) });
+    }
+    return res.status(404).json({ error: 'User no longer exists.' });
+  }
   return res.json({ user: sanitizePublicAccount(account) });
 });
 
