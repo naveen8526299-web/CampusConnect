@@ -222,22 +222,49 @@ let blobSuspendedReason = null;
 let pgPool = null;
 let pgInitPromise = null;
 
+function findEnvValue(exactNames, suffixPatterns = []) {
+  for (const name of exactNames) {
+    const val = (process.env[name] || '').trim();
+    if (val) return val;
+  }
+  if (suffixPatterns.length > 0) {
+    for (const [k, rawVal] of Object.entries(process.env)) {
+      if (suffixPatterns.some((re) => re.test(k))) {
+        const val = String(rawVal || '').trim();
+        if (val) return val;
+      }
+    }
+  }
+  return '';
+}
+
 function getPostgresUrl() {
   if (isIsolatedTestDb) return null;
-  return (process.env.DATABASE_URL || process.env.POSTGRES_URL || '').trim() || null;
+  return (
+    findEnvValue(
+      ['DATABASE_URL', 'POSTGRES_URL', 'DATABASE_URL_POOLED', 'POSTGRES_PRISMA_URL', 'NEON_DATABASE_URL'],
+      [/_DATABASE_URL(_POOLED)?$/, /_POSTGRES_URL(_NON_POOLING)?$/]
+    ) || null
+  );
 }
 
 function getUpstashConfig() {
   if (isIsolatedTestDb) return null;
-  const url = (process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '').trim();
-  const token = (process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || '').trim();
+  const url = findEnvValue(
+    ['UPSTASH_REDIS_REST_URL', 'KV_REST_API_URL'],
+    [/_UPSTASH_REDIS_REST_URL$/, /_KV_REST_API_URL$/]
+  );
+  const token = findEnvValue(
+    ['UPSTASH_REDIS_REST_TOKEN', 'KV_REST_API_TOKEN'],
+    [/_UPSTASH_REDIS_REST_TOKEN$/, /_KV_REST_API_TOKEN$/]
+  );
   return url && token ? { url: url.replace(/\/$/, ''), token } : null;
 }
 
 function getSupabaseConfig() {
   if (isIsolatedTestDb) return null;
-  const url = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
-  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const url = findEnvValue(['SUPABASE_URL', 'VITE_SUPABASE_URL'], [/_SUPABASE_URL$/]);
+  const key = findEnvValue(['SUPABASE_SERVICE_ROLE_KEY'], [/_SUPABASE_SERVICE_ROLE_KEY$/]);
   return url && key ? { url: url.replace(/\/$/, ''), key } : null;
 }
 
@@ -450,11 +477,12 @@ async function persistStore(targetStore = store) {
   try {
     if (getPostgresUrl()) {
       const pool = await ensurePgPool();
+      const safeJson = JSON.stringify(targetStore).replace(/\\u0000/g, '');
       await pool.query(
         `INSERT INTO campusverse_kv (key, value, updated_at)
          VALUES ($1, $2::jsonb, now())
          ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
-        [CLOUD_KEY, JSON.stringify(targetStore)]
+        [CLOUD_KEY, safeJson]
       );
       lastCloudSyncAt = Date.now();
       return;
