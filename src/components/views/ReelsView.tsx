@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   BadgeCheck,
   Bookmark,
   ChevronDown,
   ChevronUp,
+  Film,
   Heart,
   MessageCircle,
   Pause,
@@ -35,11 +36,54 @@ export const ReelsView: React.FC = () => {
   const [playing, setPlaying] = useState(true);
   const [commentText, setCommentText] = useState('');
 
+  useEffect(() => {
+    if (activeIndex >= reelPosts.length && reelPosts.length > 0) {
+      setActiveIndex(0);
+    }
+  }, [activeIndex, reelPosts.length]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setActiveIndex((i) => Math.min(Math.max(0, reelPosts.length - 1), i + 1));
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setActiveIndex((i) => Math.max(0, i - 1));
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        setPlaying((p) => !p);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [reelPosts.length]);
+
   const currentReel = reelPosts[activeIndex] || posts[0];
   const author = users.find((u) => u.id === currentReel?.authorId);
   const college = colleges.find((c) => c.id === currentReel?.collegeId);
 
-  if (!currentReel || !author) return null;
+  if (!currentReel || !author) {
+    return (
+      <div className="mx-auto max-w-xl glass-3d space-y-3 rounded-3xl p-10 text-center">
+        <Film className="mx-auto h-10 w-10 text-cyan-400" />
+        <h2 className="font-display text-xl font-bold text-white">No Campus Reels yet</h2>
+        <p className="text-xs text-slate-400">
+          Share a prototype clip, hackathon build showcase, or lab walkthrough for peers across colleges.
+        </p>
+        <button
+          type="button"
+          onClick={() => setIsCreateModalOpen(true)}
+          className="ig-btn-gradient inline-flex items-center gap-2 rounded-2xl px-5 py-2.5 text-xs font-semibold text-white"
+        >
+          <PlusSquare className="h-4 w-4" />
+          Upload First Reel
+        </button>
+      </div>
+    );
+  }
 
   const isConnected = connectedUserIds.includes(author.id);
 
@@ -158,7 +202,9 @@ export const ReelsView: React.FC = () => {
           {/* Right Vertical Action Rail */}
           <div className="absolute bottom-14 right-3 z-20 flex flex-col items-center gap-4">
             <button
+              type="button"
               onClick={() => toggleLikePost(currentReel.id)}
+              aria-label="Like reel"
               className="flex flex-col items-center gap-1 text-white"
             >
               <div className="rounded-full bg-black/45 p-2.5 backdrop-blur-md">
@@ -171,7 +217,12 @@ export const ReelsView: React.FC = () => {
               <span className="text-[11px] font-semibold">{currentReel.likes}</span>
             </button>
 
-            <button className="flex flex-col items-center gap-1 text-white">
+            <button
+              type="button"
+              onClick={() => document.getElementById('reel-comment-input')?.focus()}
+              aria-label="Jump to reel comments"
+              className="flex flex-col items-center gap-1 text-white"
+            >
               <div className="rounded-full bg-black/45 p-2.5 backdrop-blur-md">
                 <MessageCircle className="h-6 w-6" />
               </div>
@@ -179,7 +230,9 @@ export const ReelsView: React.FC = () => {
             </button>
 
             <button
+              type="button"
               onClick={() => openDirectChatWithUser(author.id)}
+              aria-label="Message reel creator"
               className="flex flex-col items-center gap-1 text-white"
             >
               <div className="rounded-full bg-black/45 p-2.5 backdrop-blur-md">
@@ -189,7 +242,9 @@ export const ReelsView: React.FC = () => {
             </button>
 
             <button
+              type="button"
               onClick={() => toggleSavePost(currentReel.id)}
+              aria-label="Save reel"
               className="flex flex-col items-center gap-1 text-white"
             >
               <div className="rounded-full bg-black/45 p-2.5 backdrop-blur-md">
@@ -203,23 +258,53 @@ export const ReelsView: React.FC = () => {
           </div>
         </motion.div>
 
-        {/* Up / Down Reel Switchers */}
+        {/* Up / Down Reel Switchers (Desktop vertical + Mobile accessible bar) */}
         <div className="hidden flex-col gap-3 sm:flex">
           <button
+            type="button"
             disabled={activeIndex === 0}
+            aria-label="Previous reel"
             onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
             className="rounded-full border border-white/15 bg-white/10 p-3 text-white transition hover:bg-white/20 disabled:opacity-30"
           >
             <ChevronUp className="h-5 w-5" />
           </button>
+          <span className="text-center font-mono text-[10px] text-slate-400">
+            {activeIndex + 1}/{Math.max(1, reelPosts.length)}
+          </span>
           <button
+            type="button"
             disabled={activeIndex >= reelPosts.length - 1}
+            aria-label="Next reel"
             onClick={() => setActiveIndex((i) => Math.min(reelPosts.length - 1, i + 1))}
             className="rounded-full border border-white/15 bg-white/10 p-3 text-white transition hover:bg-white/20 disabled:opacity-30"
           >
             <ChevronDown className="h-5 w-5" />
           </button>
         </div>
+      </div>
+
+      {/* Mobile Reel Switcher Pill */}
+      <div className="flex w-full max-w-[350px] items-center justify-between gap-3 sm:hidden">
+        <button
+          type="button"
+          disabled={activeIndex === 0}
+          onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
+          className="flex flex-1 items-center justify-center gap-1 rounded-2xl border border-white/15 bg-white/10 py-2 text-xs font-semibold text-white disabled:opacity-35"
+        >
+          <ChevronUp className="h-4 w-4" /> Prev
+        </button>
+        <span className="font-mono text-xs text-slate-300">
+          {activeIndex + 1} / {Math.max(1, reelPosts.length)}
+        </span>
+        <button
+          type="button"
+          disabled={activeIndex >= reelPosts.length - 1}
+          onClick={() => setActiveIndex((i) => Math.min(reelPosts.length - 1, i + 1))}
+          className="flex flex-1 items-center justify-center gap-1 rounded-2xl border border-white/15 bg-white/10 py-2 text-xs font-semibold text-white disabled:opacity-35"
+        >
+          Next <ChevronDown className="h-4 w-4" />
+        </button>
       </div>
 
       {/* Comments & Up Next Drawer */}
@@ -260,6 +345,7 @@ export const ReelsView: React.FC = () => {
           className="mt-4 flex gap-2"
         >
           <input
+            id="reel-comment-input"
             type="text"
             value={commentText}
             onChange={(e) => setCommentText(e.target.value)}

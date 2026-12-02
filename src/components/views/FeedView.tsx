@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   BadgeCheck,
   Bell,
   Bookmark,
+  Compass,
   Flag,
   Heart,
   MapPin,
@@ -11,6 +12,7 @@ import {
   Play,
   Plus,
   Reply,
+  Rocket,
   Send,
   Share2,
   ShieldAlert,
@@ -22,6 +24,7 @@ import {
 } from 'lucide-react';
 import { useCampus } from '../../context/CampusContext';
 import { askGeminiAssistant } from '../../lib/api';
+import { CampusOrbit3D } from '../ui/CampusOrbit3D';
 import { SmartImage } from '../ui/SmartImage';
 import { Tilt3DCard } from '../ui/Tilt3DCard';
 
@@ -54,6 +57,8 @@ export const FeedView: React.FC = () => {
   } = useCampus();
 
   const [feedFilter, setFeedFilter] = useState<'all' | 'campus' | 'projects' | 'reels'>('all');
+  const [selectedTag, setSelectedTag] = useState<string | null>(null);
+  const [showHeroBanner, setShowHeroBanner] = useState(true);
   const [commentInputs, setCommentInputs] = useState<Record<string, string>>({});
   const [replyTargets, setReplyTargets] = useState<Record<string, string | undefined>>({});
   const [expandedComments, setExpandedComments] = useState<Record<string, boolean>>({});
@@ -61,15 +66,28 @@ export const FeedView: React.FC = () => {
   const [notifOpen, setNotifOpen] = useState(false);
 
   const unreadNotifs = notifications.filter((n) => !n.read).length;
+  const livePeersCount = nearbyPresences.filter((p) => p.visibilityScope !== 'ghost').length;
 
-  const visiblePosts = posts.filter((post) => {
-    if (blockedUserIds.includes(post.authorId)) return false;
-    if (post.visibility === 'campus_only' && post.collegeId !== activeCollege.id) return false;
-    if (feedFilter === 'campus') return post.collegeId === activeCollege.id;
-    if (feedFilter === 'projects') return post.postType === 'project' || post.postType === 'achievement';
-    if (feedFilter === 'reels') return post.postType === 'reel';
-    return true;
-  });
+  const visiblePosts = useMemo(
+    () =>
+      posts.filter((post) => {
+        if (blockedUserIds.includes(post.authorId)) return false;
+        if (post.visibility === 'campus_only' && post.collegeId !== activeCollege.id) return false;
+        if (feedFilter === 'campus' && post.collegeId !== activeCollege.id) return false;
+        if (feedFilter === 'projects' && post.postType !== 'project' && post.postType !== 'achievement') {
+          return false;
+        }
+        if (feedFilter === 'reels' && post.postType !== 'reel') return false;
+        if (
+          selectedTag &&
+          !post.tags.some((t) => t.toLowerCase() === selectedTag.toLowerCase())
+        ) {
+          return false;
+        }
+        return true;
+      }),
+    [posts, blockedUserIds, activeCollege.id, feedFilter, selectedTag]
+  );
 
   const suggestedPeers = users.filter((u) => u.id !== currentUser.id).slice(0, 4);
 
@@ -88,6 +106,73 @@ export const FeedView: React.FC = () => {
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-7 xl:grid-cols-12">
       {/* Main Instagram-Style Feed Column */}
       <div className="space-y-6 xl:col-span-8">
+        {/* Interactive 3D Campus Constellation Hero Strip */}
+        {showHeroBanner && (
+          <div className="glass-3d relative overflow-hidden rounded-3xl border border-cyan-400/20 p-5 sm:p-6">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-14 -top-14 h-52 w-52 rounded-full bg-cyan-500/10 blur-3xl"
+            />
+            <button
+              type="button"
+              onClick={() => setShowHeroBanner(false)}
+              aria-label="Collapse Campus Constellation banner"
+              className="absolute right-3.5 top-3.5 z-20 rounded-full bg-white/10 p-1.5 text-slate-400 hover:bg-white/20 hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+
+            <div className="grid grid-cols-1 items-center gap-5 md:grid-cols-12">
+              <div className="space-y-3 md:col-span-7">
+                <div className="inline-flex items-center gap-2 rounded-full border border-cyan-400/25 bg-cyan-500/10 px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-cyan-300">
+                  <Compass className="h-3.5 w-3.5" />
+                  {activeCollege.shortName} • {colleges.length} Campuses Synced
+                </div>
+                <h2 className="font-display text-2xl font-bold leading-tight text-white sm:text-[26px]">
+                  Build, Verify & Ship Together Across <span className="ig-gradient-text">Coimbatore Campuses</span>
+                </h2>
+                <p className="text-xs leading-relaxed text-slate-300 sm:text-[13px]">
+                  Explore live student builds, find hackathon teammates, drop 24-hour stories, and check opted-in study spots on the 50 km Rathinam campus radar.
+                </p>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setIsCreateModalOpen(true)}
+                    className="ig-btn-gradient inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-white"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Share Update
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('world_map')}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-400/30 bg-cyan-500/15 px-3.5 py-2 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-500/25"
+                  >
+                    <MapPin className="h-3.5 w-3.5" />
+                    Open 50 km Radar ({livePeersCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('hackathons')}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-semibold text-slate-200 transition hover:bg-white/10"
+                  >
+                    <Rocket className="h-3.5 w-3.5 text-fuchsia-300" />
+                    Hackathon Squads
+                  </button>
+                </div>
+              </div>
+
+              <div className="h-44 sm:h-48 md:col-span-5">
+                <CampusOrbit3D
+                  colleges={colleges}
+                  livePeersCount={livePeersCount}
+                  className="h-full w-full rounded-2xl border border-white/10 bg-[#050814]/80"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Stories Rail */}
         <div className="glass-3d-subtle rounded-3xl p-4">
           <div className="no-scrollbar flex items-center gap-4 overflow-x-auto pb-1">
@@ -155,6 +240,7 @@ export const FeedView: React.FC = () => {
             ].map((tab) => (
               <button
                 key={tab.id}
+                type="button"
                 onClick={() => setFeedFilter(tab.id as typeof feedFilter)}
                 className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
                   feedFilter === tab.id
@@ -165,6 +251,16 @@ export const FeedView: React.FC = () => {
                 {tab.label}
               </button>
             ))}
+            {selectedTag && (
+              <button
+                type="button"
+                onClick={() => setSelectedTag(null)}
+                className="inline-flex items-center gap-1 rounded-full border border-cyan-400/40 bg-cyan-500/20 px-3 py-1.5 font-mono text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/30"
+              >
+                #{selectedTag}
+                <X className="h-3 w-3" />
+              </button>
+            )}
           </div>
 
           <div className="relative flex items-center gap-3">
@@ -223,7 +319,35 @@ export const FeedView: React.FC = () => {
 
         {/* Feed Posts */}
         <div className="space-y-6">
-          {visiblePosts.map((post) => {
+          {visiblePosts.length === 0 ? (
+            <div className="glass-3d space-y-3 rounded-3xl p-10 text-center">
+              <Sparkles className="mx-auto h-9 w-9 text-cyan-400" />
+              <h3 className="font-display text-lg font-bold text-white">No posts match this filter yet</h3>
+              <p className="mx-auto max-w-md text-xs text-slate-400">
+                Reset the feed filter or be the first student from {activeCollege.shortName} to drop a build update or campus story.
+              </p>
+              <div className="flex flex-wrap justify-center gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFeedFilter('all');
+                    setSelectedTag(null);
+                  }}
+                  className="rounded-xl border border-white/15 bg-white/10 px-4 py-2 text-xs font-semibold text-white hover:bg-white/15"
+                >
+                  Show All Campuses
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsCreateModalOpen(true)}
+                  className="ig-btn-gradient rounded-xl px-4 py-2 text-xs font-semibold text-white"
+                >
+                  Create First Drop
+                </button>
+              </div>
+            </div>
+          ) : (
+            visiblePosts.map((post) => {
             const author = users.find((u) => u.id === post.authorId);
             const college = colleges.find((c) => c.id === post.collegeId);
             if (!author) return null;
@@ -424,12 +548,18 @@ export const FeedView: React.FC = () => {
 
                   <div className="flex flex-wrap items-center gap-1.5">
                     {post.tags.map((tag) => (
-                      <span
+                      <button
                         key={tag}
-                        className="rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[11px] font-medium text-cyan-300"
+                        type="button"
+                        onClick={() => setSelectedTag((cur) => (cur === tag ? null : tag))}
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition ${
+                          selectedTag === tag
+                            ? 'bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-400/50'
+                            : 'bg-white/[0.06] text-cyan-300 hover:bg-cyan-500/15'
+                        }`}
                       >
                         #{tag}
-                      </span>
+                      </button>
                     ))}
                     <span className="ml-auto text-[11px] text-slate-500">{post.createdAt}</span>
                   </div>
@@ -550,7 +680,8 @@ export const FeedView: React.FC = () => {
                 </div>
               </Tilt3DCard>
             );
-          })}
+          })
+          )}
         </div>
       </div>
 

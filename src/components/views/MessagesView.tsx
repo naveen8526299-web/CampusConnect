@@ -119,6 +119,15 @@ export const MessagesView: React.FC = () => {
   }, [screenStream]);
 
   useEffect(() => {
+    if (!showNewModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowNewModal(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showNewModal]);
+
+  useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [activeThread?.id, threadMessages.length]);
 
@@ -434,7 +443,9 @@ export const MessagesView: React.FC = () => {
                   {isScreenSharing ? 'Stop' : 'Share'}
                 </button>
                 <button
+                  type="button"
                   onClick={() => toggleMuteThread(activeThread.id)}
+                  aria-label={activeThread.muted ? 'Unmute conversation' : 'Mute conversation'}
                   title="Mute / Unmute thread"
                   className={`rounded-full p-2 ${
                     activeThread.muted ? 'bg-amber-500/20 text-amber-300' : 'bg-white/5 text-slate-400 hover:text-white'
@@ -763,14 +774,25 @@ export const MessagesView: React.FC = () => {
 
       {/* Create Personal / Group Discussion / Hackathon Chat Modal */}
       {showNewModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
-          <form onSubmit={handleCreateRoom} className="glass-3d w-full max-w-lg space-y-4 rounded-3xl p-6">
+        <div
+          onClick={() => setShowNewModal(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Start chat or group discussion"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+        >
+          <form
+            onSubmit={handleCreateRoom}
+            onClick={(e) => e.stopPropagation()}
+            className="glass-3d w-full max-w-lg space-y-4 rounded-3xl p-6"
+          >
             <div className="flex items-center justify-between">
               <h3 className="font-display text-lg font-bold text-white">Start Chat, Group Discussion or Hack Room</h3>
               <button
                 type="button"
                 onClick={() => setShowNewModal(false)}
-                className="rounded-full bg-white/10 p-1.5 text-slate-300"
+                aria-label="Close new room modal"
+                className="rounded-full bg-white/10 p-1.5 text-slate-300 hover:bg-white/20"
               >
                 <X className="h-4 w-4" />
               </button>

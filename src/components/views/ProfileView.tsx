@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Award,
@@ -28,6 +28,7 @@ import {
 import { useCampus } from '../../context/CampusContext';
 import { changePasswordApi } from '../../lib/api';
 import type { SnapVisibilityMode } from '../../types/campus';
+import { HolographicIdCard3D } from '../ui/HolographicIdCard3D';
 import { SmartImage } from '../ui/SmartImage';
 import { Tilt3DCard } from '../ui/Tilt3DCard';
 
@@ -75,6 +76,11 @@ export const ProfileView: React.FC = () => {
   const [editingBio, setEditingBio] = useState(false);
   const [bioDraft, setBioDraft] = useState(currentUser.bio);
   const [skillsDraft, setSkillsDraft] = useState(currentUser.skills.join(', '));
+
+  useEffect(() => {
+    setBioDraft(currentUser.bio);
+    setSkillsDraft(currentUser.skills.join(', '));
+  }, [currentUser.id, currentUser.bio, currentUser.skills]);
   const [currentPassInput, setCurrentPassInput] = useState('');
   const [newPassInput, setNewPassInput] = useState('');
   const [changingPass, setChangingPass] = useState(false);
@@ -271,10 +277,16 @@ export const ProfileView: React.FC = () => {
         </div>
       </Tilt3DCard>
 
-      {/* Main Split: Privacy & Controls + Campus Snap Radar / Network / Gallery */}
+      {/* Main Split: 3D Campus Pass + Privacy Controls + Campus Snap Radar / Network / Gallery */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Left: Privacy Controls & Data Management */}
-        <div className="glass-3d h-fit space-y-3 rounded-3xl p-5 lg:col-span-4">
+        {/* Left: Interactive 3D Student Pass & Privacy Controls */}
+        <div className="space-y-5 lg:col-span-4">
+          <HolographicIdCard3D
+            user={currentUser}
+            college={activeCollege}
+            connectionsCount={connectedUserIds.length}
+          />
+          <div className="glass-3d h-fit space-y-3 rounded-3xl p-5">
           <h3 className="flex items-center gap-2 font-display text-base font-bold text-white">
             <Lock className="h-4 w-4 text-emerald-400" />
             Privacy & Consent Controls
@@ -380,6 +392,7 @@ export const ProfileView: React.FC = () => {
               <RotateCcw className="h-3.5 w-3.5" />
               Reset Local Cache / Account Data
             </button>
+          </div>
           </div>
         </div>
 

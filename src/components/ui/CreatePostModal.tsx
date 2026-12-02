@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Camera, Film, Globe, Lock, Rocket, Sparkles, Trophy, Upload, X } from 'lucide-react';
 import { useCampus } from '../../context/CampusContext';
@@ -38,6 +38,15 @@ export const CreatePostModal: React.FC = () => {
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!isCreateModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsCreateModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isCreateModalOpen, setIsCreateModalOpen]);
+
   if (!isCreateModalOpen) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -72,11 +81,18 @@ export const CreatePostModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
+    <div
+      onClick={() => setIsCreateModalOpen(false)}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Create and share post or story"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+    >
       <motion.div
         initial={{ opacity: 0, scale: 0.94, y: 12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        className="glass-3d w-full max-w-xl rounded-3xl p-6"
+        onClick={(e) => e.stopPropagation()}
+        className="glass-3d max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-3xl p-6"
       >
         <div className="mb-5 flex items-center justify-between">
           <div>
@@ -84,7 +100,9 @@ export const CreatePostModal: React.FC = () => {
             <p className="text-xs text-slate-400">Inspire peers across {activeCollege.shortName} and partner campuses</p>
           </div>
           <button
+            type="button"
             onClick={() => setIsCreateModalOpen(false)}
+            aria-label="Close create dialog"
             className="rounded-full bg-white/10 p-2 text-slate-300 hover:bg-white/20 hover:text-white"
           >
             <X className="h-5 w-5" />

@@ -4,6 +4,7 @@ import {
   Building2,
   Camera,
   CheckCircle2,
+  Compass,
   CreditCard,
   Eye,
   EyeOff,
@@ -11,12 +12,14 @@ import {
   Lock,
   Phone,
   ShieldCheck,
+  Sparkles,
   UserPlus,
   X,
 } from 'lucide-react';
 import { useCampus } from '../../context/CampusContext';
 import { loginWithPhoneApi, registerVerifiedStudentApi, requestOtpApi } from '../../lib/api';
 import { compressImageFile } from '../../lib/imageUtils';
+import { CampusOrbit3D } from './CampusOrbit3D';
 
 const AUTH_DRAFT_KEY = 'campusverse_auth_draft_v1';
 
@@ -150,6 +153,15 @@ export const AuthModal: React.FC = () => {
     idBackDataUrl,
   ]);
 
+  useEffect(() => {
+    if (!isAuthModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsAuthModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isAuthModalOpen, setIsAuthModalOpen]);
+
   if (!isAuthModalOpen) return null;
 
   const handleRequestOtp = async (phone: string, forRegister: boolean) => {
@@ -210,7 +222,12 @@ export const AuthModal: React.FC = () => {
       });
       setIsAuthModalOpen(false);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Login failed');
+      const msg = err instanceof Error ? err.message : 'Login failed';
+      setErrorMsg(
+        msg.includes('Failed to fetch')
+          ? 'Could not reach CampusVerse authentication server. Make sure the local server is running (npm run dev) or check your internet connection.'
+          : msg
+      );
     } finally {
       setBusy(false);
     }
@@ -321,12 +338,73 @@ export const AuthModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xl">
+    <div
+      onClick={() => setIsAuthModalOpen(false)}
+      role="dialog"
+      aria-modal="true"
+      aria-label="CampusVerse Secure Access"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 backdrop-blur-xl sm:p-4"
+    >
       <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 8 }}
+        initial={{ opacity: 0, scale: 0.96, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        className="glass-3d max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-3xl p-6"
+        onClick={(e) => e.stopPropagation()}
+        className="glass-3d grid max-h-[92vh] w-full max-w-4xl grid-cols-1 overflow-y-auto rounded-3xl border border-cyan-400/20 lg:grid-cols-12"
       >
+        {/* Left Spatial Brand Showcase */}
+        <div className="hidden flex-col justify-between border-r border-white/10 bg-[#070b18]/90 p-6 lg:col-span-5 lg:flex">
+          <div className="space-y-4">
+            <div className="flex items-center gap-2.5">
+              <div className="ig-btn-gradient flex h-9 w-9 items-center justify-center rounded-xl">
+                <Sparkles className="h-4 w-4 text-white" />
+              </div>
+              <div>
+                <h3 className="font-display text-lg font-bold text-white">
+                  Campus<span className="ig-gradient-text">Verse</span>
+                </h3>
+                <p className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                  Coimbatore Spatial Ecosystem
+                </p>
+              </div>
+            </div>
+
+            <div className="h-48 w-full overflow-hidden rounded-2xl border border-white/10 bg-[#050814]">
+              <CampusOrbit3D colleges={colleges} livePeersCount={6} className="h-full w-full" />
+            </div>
+
+            <div>
+              <h4 className="font-display text-base font-bold text-white">
+                One Verified Hub for Your Entire Campus Life
+              </h4>
+              <p className="mt-1 text-xs leading-relaxed text-slate-400">
+                Collaborate across verified colleges with encrypted login, 24h student stories, hackathon squad boards, and the interactive 50 km Rathinam radar.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {colleges.slice(0, 5).map((col) => (
+                <span
+                  key={col.id}
+                  className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 font-mono text-[10px] text-cyan-200"
+                >
+                  {col.code}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setIsAuthModalOpen(false)}
+            className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl border border-cyan-400/30 bg-cyan-500/10 py-2.5 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-500/20"
+          >
+            <Compass className="h-4 w-4" />
+            Explore Interactive Campus Preview →
+          </button>
+        </div>
+
+        {/* Right Interactive Auth Panel */}
+        <div className="p-5 sm:p-6 lg:col-span-7">
         <div className="mb-4 flex items-center justify-between">
           <div>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">
@@ -336,14 +414,14 @@ export const AuthModal: React.FC = () => {
               CampusVerse Secure Access
             </h2>
           </div>
-          {!isSignedOut && (
-            <button
-              onClick={() => setIsAuthModalOpen(false)}
-              className="rounded-full bg-white/10 p-2 text-slate-300 hover:bg-white/20"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setIsAuthModalOpen(false)}
+            aria-label="Close access dialog and browse preview"
+            className="rounded-full bg-white/10 p-2 text-slate-300 hover:bg-white/20"
+          >
+            <X className="h-5 w-5" />
+          </button>
         </div>
 
         {/* Mode Tabs */}
@@ -472,15 +550,27 @@ export const AuthModal: React.FC = () => {
               </button>
             </form>
 
-            <div className="rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 text-center text-xs text-slate-300">
-              New student at Rathinam or a partner campus?{' '}
-              <button
-                type="button"
-                onClick={() => setTab('signup')}
-                className="font-bold text-fuchsia-300 hover:underline"
-              >
-                Register with College ID →
-              </button>
+            <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 text-center text-xs text-slate-300">
+              <p>
+                New student at Rathinam or a partner campus?{' '}
+                <button
+                  type="button"
+                  onClick={() => setTab('signup')}
+                  className="font-bold text-fuchsia-300 hover:underline"
+                >
+                  Register with College ID →
+                </button>
+              </p>
+              {isSignedOut && (
+                <button
+                  type="button"
+                  onClick={() => setIsAuthModalOpen(false)}
+                  className="inline-flex items-center gap-1.5 font-semibold text-cyan-300 hover:underline lg:hidden"
+                >
+                  <Compass className="h-3.5 w-3.5" />
+                  Browse Interactive Campus Preview →
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -805,6 +895,7 @@ export const AuthModal: React.FC = () => {
             )}
           </form>
         )}
+        </div>
       </motion.div>
     </div>
   );

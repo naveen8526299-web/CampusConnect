@@ -52,6 +52,24 @@ export const StoryViewerModal: React.FC = () => {
     return () => clearInterval(interval);
   }, [activeStory?.id]);
 
+  useEffect(() => {
+    if (!activeStory) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (e.key === 'Escape') {
+        setViewingStoryId(null);
+      } else if (target?.tagName === 'INPUT') {
+        return;
+      } else if (e.key === 'ArrowRight' && currentIndex < stories.length - 1) {
+        setViewingStoryId(stories[currentIndex + 1].id);
+      } else if (e.key === 'ArrowLeft' && currentIndex > 0) {
+        setViewingStoryId(stories[currentIndex - 1].id);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeStory?.id, currentIndex, stories, setViewingStoryId]);
+
   if (!activeStory || !author) return null;
 
   const handleSendReply = (e: React.FormEvent) => {
@@ -77,9 +95,16 @@ export const StoryViewerModal: React.FC = () => {
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
+        onClick={() => setViewingStoryId(null)}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Story by ${author.fullName}`}
         className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 backdrop-blur-xl"
       >
-        <div className="relative flex w-full max-w-md flex-col overflow-hidden rounded-3xl border border-white/15 bg-slate-950 shadow-2xl">
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="relative flex w-full max-w-md flex-col overflow-hidden rounded-3xl border border-white/15 bg-slate-950 shadow-2xl"
+        >
           {/* Progress bars */}
           <div className="absolute inset-x-3 top-3 z-20 flex gap-1.5">
             {stories.map((st, idx) => (
@@ -113,7 +138,9 @@ export const StoryViewerModal: React.FC = () => {
               </div>
             </div>
             <button
+              type="button"
               onClick={() => setViewingStoryId(null)}
+              aria-label="Close story viewer"
               className="rounded-full bg-black/45 p-1.5 text-white hover:bg-black/75"
             >
               <X className="h-5 w-5" />
@@ -133,6 +160,8 @@ export const StoryViewerModal: React.FC = () => {
             {/* Left/Right Navigation */}
             {currentIndex > 0 && (
               <button
+                type="button"
+                aria-label="Previous story"
                 onClick={() => setViewingStoryId(stories[currentIndex - 1].id)}
                 className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full bg-black/45 p-2 text-white hover:bg-black/75"
               >
@@ -141,6 +170,8 @@ export const StoryViewerModal: React.FC = () => {
             )}
             {currentIndex < stories.length - 1 && (
               <button
+                type="button"
+                aria-label="Next story"
                 onClick={() => setViewingStoryId(stories[currentIndex + 1].id)}
                 className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-black/45 p-2 text-white hover:bg-black/75"
               >

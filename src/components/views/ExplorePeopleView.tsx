@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Award,
@@ -44,6 +44,15 @@ export const ExplorePeopleView: React.FC = () => {
   const [roleFilter, setRoleFilter] = useState<'all' | 'student' | 'faculty' | 'hackathon_ready'>('all');
   const [skillFilter, setSkillFilter] = useState<string>('All');
   const [selectedUser, setSelectedUser] = useState<CampusUser | null>(null);
+
+  useEffect(() => {
+    if (!selectedUser) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedUser(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedUser]);
 
   const filteredUsers = useMemo(() => {
     return users.filter((u) => {
@@ -186,7 +195,28 @@ export const ExplorePeopleView: React.FC = () => {
       </div>
 
       {/* 3D People Grid */}
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+      {filteredUsers.length === 0 ? (
+        <div className="glass-3d space-y-3 rounded-3xl p-10 text-center">
+          <Sparkles className="mx-auto h-9 w-9 text-cyan-400" />
+          <h3 className="font-display text-lg font-bold text-white">No matching students or faculty</h3>
+          <p className="mx-auto max-w-md text-xs text-slate-400">
+            Try clearing one of your active college, skill, or role filters to view verified campus builders.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setQuery('');
+              setCollegeFilter('all');
+              setRoleFilter('all');
+              setSkillFilter('All');
+            }}
+            className="ig-btn-gradient rounded-xl px-4 py-2 text-xs font-semibold text-white"
+          >
+            Reset Discovery Filters
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {filteredUsers.map((person) => {
           const college = colleges.find((c) => c.id === person.collegeId);
           const isConnected = connectedUserIds.includes(person.id);
@@ -302,14 +332,22 @@ export const ExplorePeopleView: React.FC = () => {
             </Tilt3DCard>
           );
         })}
-      </div>
+        </div>
+      )}
 
       {/* Selected User 3D Portfolio Modal */}
       {selectedUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
+        <div
+          onClick={() => setSelectedUser(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${selectedUser.fullName} profile preview`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+        >
           <motion.div
             initial={{ opacity: 0, scale: 0.94 }}
             animate={{ opacity: 1, scale: 1 }}
+            onClick={(e) => e.stopPropagation()}
             className="glass-3d max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl p-6"
           >
             <div className="flex items-start justify-between">
@@ -339,7 +377,9 @@ export const ExplorePeopleView: React.FC = () => {
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setSelectedUser(null)}
+                aria-label="Close profile modal"
                 className="rounded-full bg-white/10 p-2 text-slate-300 hover:bg-white/20"
               >
                 <X className="h-5 w-5" />

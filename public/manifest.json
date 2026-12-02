@@ -4,12 +4,12 @@
   "description": "Verified campus social feed, personal & group chats, learning hubs, hackathon tracker, and Coimbatore 50 km campus map.",
   "start_url": "/feed",
   "display": "standalone",
-  "background_color": "#060812",
-  "theme_color": "#7c3aed",
+  "background_color": "#050711",
+  "theme_color": "#0b1020",
   "orientation": "portrait-primary",
   "icons": [
     {
-      "src": "/vite.svg",
+      "src": "/campusverse-icon.svg",
       "sizes": "any",
       "type": "image/svg+xml"
     }

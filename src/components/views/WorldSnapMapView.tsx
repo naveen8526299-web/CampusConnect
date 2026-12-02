@@ -772,9 +772,18 @@ export const WorldSnapMapView: React.FC = () => {
   const [showRings, setShowRings] = useState(true);
   const [showPlaces, setShowPlaces] = useState(true);
   const [showStudents, setShowStudents] = useState(true);
+  const [is3DRelief, setIs3DRelief] = useState(false);
 
-  const dragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
+  const dragRef = useRef<{
+    active: boolean;
+    moved: boolean;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  }>({
     active: false,
+    moved: false,
     startX: 0,
     startY: 0,
     origX: 0,
@@ -1101,7 +1110,7 @@ export const WorldSnapMapView: React.FC = () => {
   const isFilteredCategory = categoryFilter !== 'all' || searchQuery.trim().length > 0;
 
   return (
-    <div className="mx-auto flex h-[calc(100vh-7.5rem)] max-w-7xl flex-col gap-3">
+    <div className="mx-auto flex min-h-[620px] max-w-7xl flex-col gap-3 lg:h-[calc(100vh-7.5rem)]">
       {/* Top Coimbatore Map HUD */}
       <div className="glass-3d flex flex-col gap-2.5 rounded-3xl px-5 py-3.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1224,6 +1233,7 @@ export const WorldSnapMapView: React.FC = () => {
               <Building2 className="h-3 w-3" /> Places
             </button>
             <button
+              type="button"
               onClick={() => setShowStudents((v) => !v)}
               className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
                 showStudents
@@ -1233,15 +1243,27 @@ export const WorldSnapMapView: React.FC = () => {
             >
               <Users className="h-3 w-3" /> Students
             </button>
+            <button
+              type="button"
+              aria-pressed={is3DRelief}
+              onClick={() => setIs3DRelief((v) => !v)}
+              className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                is3DRelief
+                  ? 'ig-btn-gradient border-cyan-300/60 text-white'
+                  : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+              }`}
+            >
+              <Compass className="h-3 w-3" /> 3D Relief
+            </button>
           </div>
         </div>
       </div>
 
       {/* Main Split Workspace */}
-      <div className="flex min-h-0 flex-1 gap-3.5">
-        {/* Docked Side Directory Drawer */}
+      <div className="flex min-h-0 flex-1 flex-col gap-3.5 lg:flex-row">
+        {/* Docked Side Directory Drawer (Desktop docked + Mobile collapsible panel) */}
         {showListDrawer && (
-          <div className="glass-3d hidden w-80 shrink-0 flex-col overflow-hidden rounded-3xl lg:flex">
+          <div className="glass-3d flex max-h-60 w-full shrink-0 flex-col overflow-hidden rounded-3xl lg:max-h-none lg:w-80">
             <div className="border-b border-white/10 p-3.5">
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-xs font-bold text-white">Rathinam 50 km Directory</span>
@@ -1270,12 +1292,18 @@ export const WorldSnapMapView: React.FC = () => {
             </div>
 
             <div className="flex-1 space-y-1.5 overflow-y-auto p-2.5">
-              {drawerTab === 'places'
-                ? projectedPlaces.map((place) => {
+              {drawerTab === 'places' ? (
+                projectedPlaces.length === 0 ? (
+                  <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 text-center text-xs text-slate-400">
+                    No Coimbatore places match "{searchQuery}".
+                  </div>
+                ) : (
+                  projectedPlaces.map((place) => {
                     const active = selectedPlaceId === place.id;
                     return (
                       <button
                         key={place.id}
+                        type="button"
                         onClick={() => {
                           setSelectedPlaceId(place.id);
                           setSelectedUserId(null);
@@ -1296,12 +1324,19 @@ export const WorldSnapMapView: React.FC = () => {
                       </button>
                     );
                   })
-                : visibleStudents.map((item) => {
+                )
+              ) : visibleStudents.length === 0 ? (
+                <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 text-center text-xs text-slate-400">
+                  No visible peers match this filter right now.
+                </div>
+              ) : (
+                visibleStudents.map((item) => {
                     const active = selectedUserId === item.user.id;
                     const isFriend = friendIds.includes(item.user.id);
                     return (
                       <button
                         key={item.user.id}
+                        type="button"
                         onClick={() => {
                           setSelectedUserId(item.user.id);
                           setSelectedPlaceId(null);
@@ -1328,13 +1363,14 @@ export const WorldSnapMapView: React.FC = () => {
                         </div>
                       </button>
                     );
-                  })}
+                  })
+              )}
             </div>
           </div>
         )}
 
-        {/* Interactive Coimbatore 50 km Radar & Map Stage */}
-        <div className="relative flex min-w-0 flex-1 items-center justify-center overflow-hidden rounded-3xl border border-white/15 bg-[#050814] shadow-2xl">
+          {/* Interactive Coimbatore 50 km Radar & Map Stage */}
+          <div className="relative flex min-h-[430px] min-w-0 flex-1 items-center justify-center overflow-hidden rounded-3xl border border-white/15 bg-[#050814] shadow-2xl">
           {/* Quick Sector Fly-To Presets */}
           <div className="absolute left-3 right-16 top-3 z-30 flex flex-wrap items-center gap-1.5">
             {COIMBATORE_PRESETS.map((preset) => (
@@ -1359,76 +1395,96 @@ export const WorldSnapMapView: React.FC = () => {
               <span>N</span>
             </div>
             <button
+              type="button"
               onClick={() => setZoom((z) => Math.min(5.5, Number((z + 0.5).toFixed(2))))}
+              aria-label="Zoom in map"
               title="Zoom In"
               className="rounded-2xl border border-white/15 bg-slate-950/85 p-2 text-white backdrop-blur-md hover:bg-slate-800"
             >
               <Plus className="h-4 w-4" />
             </button>
             <button
+              type="button"
               onClick={() => setZoom((z) => Math.max(0.85, Number((z - 0.5).toFixed(2))))}
+              aria-label="Zoom out map"
               title="Zoom Out"
               className="rounded-2xl border border-white/15 bg-slate-950/85 p-2 text-white backdrop-blur-md hover:bg-slate-800"
             >
               <Minus className="h-4 w-4" />
             </button>
             <button
+              type="button"
               onClick={() => flyToLatLng(RATHINAM_ORIGIN.lat, RATHINAM_ORIGIN.lng, 1.0, 'full-50km')}
+              aria-label="Reset map center to Rathinam College"
               title="Center on Rathinam College (50 km View)"
               className="rounded-2xl border border-white/15 bg-slate-950/85 p-2 text-cyan-300 backdrop-blur-md hover:bg-slate-800"
             >
               <Maximize2 className="h-4 w-4" />
             </button>
-            <div className="rounded-xl bg-black/75 px-2 py-0.5 text-center text-[10px] font-bold text-slate-300 backdrop-blur-md">
+            <div className="rounded-xl bg-black/75 px-2 py-0.5 text-center font-mono text-[10px] font-bold text-slate-300 backdrop-blur-md">
               {zoom.toFixed(1)}x
             </div>
           </div>
 
-          {/* Pannable & Wheel-Zoomable Isotropic Coimbatore Map Stage */}
+          {/* Pannable (Mouse + Touch) & Wheel-Zoomable Coimbatore Map Stage with Optional 3D Relief */}
           <div
-            onMouseDown={(e) => {
+            onPointerDown={(e) => {
               dragRef.current = {
                 active: true,
+                moved: false,
                 startX: e.clientX,
                 startY: e.clientY,
                 origX: pan.x,
                 origY: pan.y,
               };
             }}
-            onMouseMove={(e) => {
+            onPointerMove={(e) => {
               if (!dragRef.current.active) return;
-              const dx = ((e.clientX - dragRef.current.startX) / window.innerWidth) * (100 / zoom);
-              const dy = ((e.clientY - dragRef.current.startY) / window.innerHeight) * (100 / zoom);
+              const rawDx = e.clientX - dragRef.current.startX;
+              const rawDy = e.clientY - dragRef.current.startY;
+              if (Math.hypot(rawDx, rawDy) > 4) {
+                dragRef.current.moved = true;
+              }
+              const dx = (rawDx / Math.max(window.innerWidth, 360)) * (100 / zoom);
+              const dy = (rawDy / Math.max(window.innerHeight, 360)) * (100 / zoom);
               setPan({
                 x: Math.max(-48, Math.min(48, dragRef.current.origX + dx)),
                 y: Math.max(-48, Math.min(48, dragRef.current.origY + dy)),
               });
             }}
-            onMouseUp={() => {
+            onPointerUp={() => {
+              dragRef.current.active = false;
+            }}
+            onPointerCancel={() => {
+              dragRef.current.active = false;
+            }}
+            onPointerLeave={() => {
               dragRef.current.active = false;
             }}
             onClick={() => {
-              if (!dragRef.current.active) {
+              if (!dragRef.current.moved) {
                 setSelectedPlaceId(null);
                 setSelectedUserId(null);
               }
-            }}
-            onMouseLeave={() => {
-              dragRef.current.active = false;
+              dragRef.current.moved = false;
             }}
             onWheel={(e) => {
               e.preventDefault();
               const delta = e.deltaY < 0 ? 0.25 : -0.25;
               setZoom((z) => Math.max(0.85, Math.min(5.5, Number((z + delta).toFixed(2)))));
             }}
-            className="flex h-full w-full cursor-grab items-center justify-center overflow-hidden active:cursor-grabbing"
+            style={{ perspective: is3DRelief ? '1150px' : 'none' }}
+            className="flex h-full w-full cursor-grab touch-none items-center justify-center overflow-hidden active:cursor-grabbing"
           >
             <div
               style={{
                 aspectRatio: `${SVG_WIDTH} / ${SVG_HEIGHT}`,
-                transform: `scale(${zoom}) translate(${pan.x}%, ${pan.y}%)`,
+                transform: is3DRelief
+                  ? `rotateX(34deg) scale(${(zoom * 1.08).toFixed(2)}) translate(${pan.x}%, ${pan.y}%)`
+                  : `scale(${zoom}) translate(${pan.x}%, ${pan.y}%)`,
                 transformOrigin: 'center center',
-                transition: dragRef.current.active ? 'none' : 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1)',
+                transformStyle: is3DRelief ? 'preserve-3d' : 'flat',
+                transition: dragRef.current.active ? 'none' : 'transform 460ms cubic-bezier(0.22, 1, 0.36, 1)',
               }}
               className="relative w-full max-w-[1200px] select-none"
             >
@@ -1674,7 +1730,9 @@ export const WorldSnapMapView: React.FC = () => {
                         style={{
                           left: `${place.xPct}%`,
                           top: `${place.yPct}%`,
-                          transform: `translate(-50%, -50%) scale(${1 / zoom})`,
+                          transform: is3DRelief
+                            ? `translate(-50%, -65%) rotateX(-34deg) translateZ(8px) scale(${1 / zoom})`
+                            : `translate(-50%, -50%) scale(${1 / zoom})`,
                         }}
                         className="absolute z-10 h-2.5 w-2.5 rounded-full border border-white/60 bg-cyan-400/90 shadow-md transition hover:z-30 hover:scale-150"
                       />
@@ -1692,7 +1750,9 @@ export const WorldSnapMapView: React.FC = () => {
                       style={{
                         left: `${place.xPct}%`,
                         top: `${place.yPct}%`,
-                        transform: `translate(-50%, -50%) scale(${1 / zoom})`,
+                        transform: is3DRelief
+                          ? `translate(-50%, -85%) rotateX(-34deg) translateZ(${isAnchor ? 24 : 12}px) scale(${1 / zoom})`
+                          : `translate(-50%, -50%) scale(${1 / zoom})`,
                       }}
                       className={`absolute flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 transition ${
                         isAnchor
@@ -1731,7 +1791,9 @@ export const WorldSnapMapView: React.FC = () => {
                       style={{
                         left: `${item.xPct}%`,
                         top: `${item.yPct}%`,
-                        transform: `translate(-50%, -50%) scale(${1 / zoom})`,
+                        transform: is3DRelief
+                          ? `translate(-50%, -90%) rotateX(-34deg) translateZ(18px) scale(${1 / zoom})`
+                          : `translate(-50%, -50%) scale(${1 / zoom})`,
                       }}
                       className={`group absolute flex flex-col items-center transition ${
                         isSelected ? 'z-40 scale-110' : 'z-20 hover:z-30 hover:scale-110'

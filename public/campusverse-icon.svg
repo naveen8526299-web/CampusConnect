@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="cvBg" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f172a" />
+      <stop offset="100%" stop-color="#050711" />
+    </linearGradient>
+    <linearGradient id="cvAccent" x1="12" y1="12" x2="52" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="50%" stop-color="#8b5cf6" />
+      <stop offset="100%" stop-color="#f43f5e" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="18" fill="url(#cvBg)" />
+  <rect x="2" y="2" width="60" height="60" rx="16" stroke="url(#cvAccent)" stroke-opacity="0.45" stroke-width="2" />
+  <ellipse cx="32" cy="32" rx="22" ry="9" transform="rotate(-24 32 32)" stroke="url(#cvAccent)" stroke-width="2.5" stroke-opacity="0.85" />
+  <ellipse cx="32" cy="32" rx="22" ry="9" transform="rotate(28 32 32)" stroke="#38bdf8" stroke-width="2" stroke-opacity="0.55" />
+  <circle cx="32" cy="32" r="9" fill="url(#cvAccent)" />
+  <circle cx="49" cy="23" r="3.5" fill="#22d3ee" />
+  <circle cx="15" cy="40" r="3" fill="#f472b6" />
+</svg>
