@@ -53,8 +53,29 @@ export function verifyPassword(password, storedHash) {
   return crypto.timingSafeEqual(derived, keyBuf);
 }
 
-export function signSessionToken(payload) {
-  const data = Buffer.from(JSON.stringify({ ...payload, exp: Date.now() + 86400_000 * 7 })).toString('base64url');
+const AUTH_COOKIE_NAME = 'campusverse_sid';
+const SHORT_SESSION_TTL_MS = 12 * 3600_000;
+const REMEMBER_SESSION_TTL_MS = 30 * 86400_000;
+const PASSWORD_RESET_TTL_MS = 30 * 60_000;
+
+export const ALLOWED_RESET_ORIGINS = Array.from(
+  new Set([
+    'http://localhost:5173',
+    'https://campusverse-five.vercel.app',
+    ...(process.env.APP_BASE_URL
+      ? (() => {
+          try {
+            return [new URL(process.env.APP_BASE_URL).origin];
+          } catch {
+            return [];
+          }
+        })()
+      : []),
+  ])
+);
+
+export function signSessionToken(payload, ttlMs = 86400_000 * 7) {
+  const data = Buffer.from(JSON.stringify({ ...payload, exp: Date.now() + ttlMs })).toString('base64url');
   const sig = crypto.createHmac('sha256', AUTH_SECRET).update(data).digest('base64url');
   return `${data}.${sig}`;
 }
@@ -79,6 +100,117 @@ export function normalizePhone(phone) {
   return String(phone || '').replace(/\D/g, '').slice(-10);
 }
 
+export function normalizeEmail(email) {
+  return String(email || '').trim().toLowerCase();
+}
+
+export function isValidEmailFormat(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(email));
+}
+
+export function validatePasswordStrength(password) {
+  const pw = String(password || '');
+  if (pw.length < 8) return 'Password must be at least 8 characters long.';
+  if (!/[a-z]/.test(pw)) return 'Password must include at least one lowercase letter.';
+  if (!/[A-Z]/.test(pw)) return 'Password must include at least one uppercase letter.';
+  if (!/[0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(pw)) {
+    return 'Password must include at least one number or special character.';
+  }
+  return null;
+}
+
+function hashResetToken(rawToken) {
+  return crypto.createHash('sha256').update(String(rawToken || '')).digest('hex');
+}
+
+function parseCookies(cookieHeader) {
+  const out = {};
+  if (!cookieHeader || typeof cookieHeader !== 'string') return out;
+  for (const part of cookieHeader.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq === -1) continue;
+    const key = part.slice(0, eq).trim();
+    const val = part.slice(eq + 1).trim();
+    if (key) {
+      try {
+        out[key] = decodeURIComponent(val);
+      } catch {
+        out[key] = val;
+      }
+    }
+  }
+  return out;
+}
+
+function isSecureRequest(req) {
+  return Boolean(req.secure || req.headers['x-forwarded-proto'] === 'https' || process.env.VERCEL);
+}
+
+function setAuthSessionCookie(res, req, token, rememberMe = false) {
+  const parts = [
+    `${AUTH_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'HttpOnly',
+    'SameSite=Lax',
+    'Path=/',
+  ];
+  if (rememberMe) {
+    parts.push(`Max-Age=${Math.floor(REMEMBER_SESSION_TTL_MS / 1000)}`);
+  }
+  if (isSecureRequest(req)) {
+    parts.push('Secure');
+  }
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+
+function clearAuthSessionCookie(res, req) {
+  const parts = [
+    `${AUTH_COOKIE_NAME}=`,
+    'HttpOnly',
+    'SameSite=Lax',
+    'Path=/',
+    'Max-Age=0',
+  ];
+  if (isSecureRequest(req)) {
+    parts.push('Secure');
+  }
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+
+function findAccountByIdentifier(identifier) {
+  const raw = String(identifier || '').trim();
+  if (!raw) return null;
+  if (raw.includes('@')) {
+    const cleanEmail = normalizeEmail(raw);
+    return (
+      Object.values(store.authUsers).find((u) => u && normalizeEmail(u.email) === cleanEmail) || null
+    );
+  }
+  const cleanPhone = normalizePhone(raw);
+  if (cleanPhone.length >= 10 && store.authUsers[cleanPhone]) {
+    return store.authUsers[cleanPhone];
+  }
+  return (
+    Object.values(store.authUsers).find((u) => u && normalizePhone(u.phone) === cleanPhone) || null
+  );
+}
+
+function resolveAllowedResetOrigin(requestedOrigin) {
+  if (requestedOrigin && typeof requestedOrigin === 'string') {
+    try {
+      const origin = new URL(requestedOrigin).origin;
+      if (ALLOWED_RESET_ORIGINS.includes(origin)) return origin;
+    } catch {
+      // Ignore malformed origin
+    }
+  }
+  return process.env.VERCEL ? 'https://campusverse-five.vercel.app' : 'http://localhost:5173';
+}
+
+const latestResetPreviewByEmail = new Map();
+export function getLatestResetTokenForTests(email) {
+  return latestResetPreviewByEmail.get(normalizeEmail(email)) || null;
+}
+
 // Sliding-window rate limiter
 const rateBuckets = new Map();
 function checkRateLimit(key, maxHits = 30, windowMs = 60_000) {
@@ -99,7 +231,9 @@ function createInitialStore() {
       '9876543210': {
         userId: 'usr-aarav',
         phone: '9876543210',
+        email: 'aarav.menon@rathinam.edu',
         passwordHash: hashPassword('Campus@123'),
+        sessionVersion: 1,
         role: 'student',
         collegeId: 'col-horizon',
         fullName: 'Aarav Menon',
@@ -114,7 +248,9 @@ function createInitialStore() {
       '9876500001': {
         userId: 'usr-dean-vikram',
         phone: '9876500001',
+        email: 'vikram.sethi@rathinam.edu',
         passwordHash: hashPassword('Admin@123'),
+        sessionVersion: 1,
         role: 'college_admin',
         collegeId: 'col-horizon',
         fullName: 'Prof. Vikram Sethi',
@@ -125,7 +261,9 @@ function createInitialStore() {
       '9876500002': {
         userId: 'usr-dr-meera',
         phone: '9876500002',
+        email: 'meera.krishnan@rathinam.edu',
         passwordHash: hashPassword('Faculty@123'),
+        sessionVersion: 1,
         role: 'faculty',
         collegeId: 'col-horizon',
         fullName: 'Dr. Meera Krishnan',
@@ -136,7 +274,9 @@ function createInitialStore() {
       '9876500099': {
         userId: 'usr-super-admin',
         phone: '9876500099',
+        email: 'elena.roy@campusverse.app',
         passwordHash: hashPassword('Super@123'),
+        sessionVersion: 1,
         role: 'super_admin',
         collegeId: 'col-horizon',
         fullName: 'Elena Roy',
@@ -147,7 +287,9 @@ function createInitialStore() {
       '9876500101': {
         userId: 'usr-rathinam-admin',
         phone: '9876500101',
+        email: 'admin@rathinam.edu',
         passwordHash: hashPassword(process.env.RATHINAM_ADMIN_PASS || 'Rathinam@2026'),
+        sessionVersion: 1,
         role: 'college_admin',
         collegeId: 'col-rathinam',
         fullName: 'Rathinam Campus Admin',
@@ -157,18 +299,152 @@ function createInitialStore() {
       },
     },
     verifications: {},
+    passwordResetTokens: {},
     auditTrail: [],
     workspaceSnapshot: null,
+    hackathonCampaign: createDefaultHackathonCampaign(),
   };
+}
+
+function createDefaultHackathonCampaign() {
+  return {
+    id: 'campusverse-buildathon-2026',
+    title: 'CampusVerse 48H Smart Campus Buildathon',
+    subtitle: 'Coimbatore Inter-College 3D, AI & IoT Sprint',
+    alertBanner:
+      'Hackathon alert: Live sprint closes Dec 14, 2026 — verified student likes enter the ₹5,00,000 + Dev Kit prize draw!',
+    endDateIso: '2026-12-14T18:00:00.000Z',
+    prizePool: '₹5,00,000 + Meta & AI Hardware Kits',
+    location: 'Rathinam Techzone Arena, Coimbatore • Hybrid',
+    hostUserId: 'usr-aarav',
+    hostName: 'Aarav Menon',
+    hostCollegeShort: 'Rathinam College',
+    hubId: 'hub-hackathon-2026',
+    hubName: 'Buildathon Arena Hub',
+    likedEntries: [
+      {
+        userId: 'usr-maya',
+        fullName: 'Maya Deshmukh',
+        handle: 'maya.ux3d',
+        collegeId: 'col-aurora',
+        likedAt: '2026-12-01T10:15:00.000Z',
+      },
+      {
+        userId: 'usr-rohan',
+        fullName: 'Rohan Kulkarni',
+        handle: 'rohan.robotics',
+        collegeId: 'col-apex',
+        likedAt: '2026-12-01T11:20:00.000Z',
+      },
+      {
+        userId: 'usr-ananya',
+        fullName: 'Ananya Rao',
+        handle: 'ananya.ai',
+        collegeId: 'col-rathinam',
+        likedAt: '2026-12-02T09:30:00.000Z',
+      },
+      {
+        userId: 'usr-kabir',
+        fullName: 'Kabir Verma',
+        handle: 'kabir.iot',
+        collegeId: 'col-apex',
+        likedAt: '2026-12-02T14:45:00.000Z',
+      },
+    ],
+    winner: null,
+    drawHistory: [],
+    hubMemberIds: ['usr-maya', 'usr-rohan', 'usr-ananya', 'usr-kabir', 'usr-sneha'],
+    connectRequests: [
+      {
+        id: 'creq-seed-1',
+        fromUserId: 'usr-maya',
+        fromName: 'Maya Deshmukh',
+        targetUserId: 'usr-aarav',
+        targetName: 'Aarav Menon',
+        note: 'Let us team up on the 3D spatial frontend track!',
+        status: 'pending',
+        createdAt: '2026-12-02T12:10:00.000Z',
+      },
+    ],
+    teamInvites: [
+      {
+        id: 'tinv-seed-1',
+        senderId: 'usr-maya',
+        senderName: 'Maya Deshmukh',
+        senderCollege: 'AURA',
+        recipientId: 'usr-all',
+        recipientName: 'Open Squad Invite',
+        roleOffered: '3D UI / React Three Fiber Lead',
+        message:
+          'Building a spatial campus AR wayfinder for the 48h buildathon — looking for 1 backend/AI teammate!',
+        replies: [
+          {
+            id: 'trep-seed-1',
+            authorId: 'usr-rohan',
+            authorName: 'Rohan Kulkarni',
+            text: 'Count me in! Handling WebSockets + IoT node telemetry.',
+            isQuickReply: false,
+            createdAt: '2026-12-02T16:10:00.000Z',
+          },
+        ],
+        createdAt: '2026-12-02T15:50:00.000Z',
+      },
+      {
+        id: 'tinv-seed-2',
+        senderId: 'usr-ananya',
+        senderName: 'Ananya Rao',
+        senderCollege: 'RCAS',
+        recipientId: 'usr-all',
+        recipientName: 'Open Squad Invite',
+        roleOffered: 'AI / Gemini Agent Architect',
+        message:
+          'Looking for a UI designer and hardware builder near Rathinam Techzone for Track 1!',
+        replies: [],
+        createdAt: '2026-12-03T08:30:00.000Z',
+      },
+    ],
+  };
+}
+
+function ensureHackathonCampaign(targetStore) {
+  const defaults = createDefaultHackathonCampaign();
+  const cur = targetStore.hackathonCampaign && typeof targetStore.hackathonCampaign === 'object'
+    ? targetStore.hackathonCampaign
+    : {};
+  targetStore.hackathonCampaign = {
+    ...defaults,
+    ...cur,
+    likedEntries: Array.isArray(cur.likedEntries) ? cur.likedEntries : defaults.likedEntries,
+    drawHistory: Array.isArray(cur.drawHistory) ? cur.drawHistory : defaults.drawHistory,
+    hubMemberIds: Array.isArray(cur.hubMemberIds) ? cur.hubMemberIds : defaults.hubMemberIds,
+    connectRequests: Array.isArray(cur.connectRequests) ? cur.connectRequests : defaults.connectRequests,
+    teamInvites: Array.isArray(cur.teamInvites) ? cur.teamInvites : defaults.teamInvites,
+  };
+  return targetStore.hackathonCampaign;
 }
 
 function ensureBootstrapAccounts(targetStore) {
   if (!targetStore.authUsers) targetStore.authUsers = {};
+  if (!targetStore.passwordResetTokens) targetStore.passwordResetTokens = {};
+  const defaultEmails = {
+    '9876543210': 'aarav.menon@rathinam.edu',
+    '9876500001': 'vikram.sethi@rathinam.edu',
+    '9876500002': 'meera.krishnan@rathinam.edu',
+    '9876500099': 'elena.roy@campusverse.app',
+    '9876500101': 'admin@rathinam.edu',
+  };
+  for (const [phoneKey, emailVal] of Object.entries(defaultEmails)) {
+    if (targetStore.authUsers[phoneKey] && !targetStore.authUsers[phoneKey].email) {
+      targetStore.authUsers[phoneKey].email = emailVal;
+    }
+  }
   if (!targetStore.authUsers['9876500101']) {
     targetStore.authUsers['9876500101'] = {
       userId: 'usr-rathinam-admin',
       phone: '9876500101',
+      email: 'admin@rathinam.edu',
       passwordHash: hashPassword(process.env.RATHINAM_ADMIN_PASS || 'Rathinam@2026'),
+      sessionVersion: 1,
       role: 'college_admin',
       collegeId: 'col-rathinam',
       fullName: 'Rathinam Campus Admin',
@@ -177,11 +453,13 @@ function ensureBootstrapAccounts(targetStore) {
       verificationStatus: 'approved',
     };
   }
+  ensureHackathonCampaign(targetStore);
   return targetStore;
 }
 
 function loadStore() {
-  for (const candidate of [DB_PATH, BUNDLED_DB_PATH]) {
+  const candidates = process.env.CAMPUSVERSE_DB_PATH ? [DB_PATH] : [DB_PATH, BUNDLED_DB_PATH];
+  for (const candidate of candidates) {
     try {
       if (fs.existsSync(candidate)) {
         const raw = JSON.parse(fs.readFileSync(candidate, 'utf8'));
@@ -384,10 +662,14 @@ function applyRemoteStore(targetStore, remote) {
   if (!remote || !remote.authUsers) return false;
   targetStore.authUsers = remote.authUsers;
   targetStore.verifications = remote.verifications || {};
+  targetStore.passwordResetTokens = remote.passwordResetTokens || {};
   targetStore.auditTrail = Array.isArray(remote.auditTrail) ? remote.auditTrail : [];
   targetStore.pendingOtps = remote.pendingOtps || {};
   targetStore.workspaceSnapshot = remote.workspaceSnapshot || null;
   targetStore.deletedPostIds = Array.isArray(remote.deletedPostIds) ? remote.deletedPostIds : [];
+  if (remote.hackathonCampaign && typeof remote.hackathonCampaign === 'object') {
+    targetStore.hackathonCampaign = remote.hackathonCampaign;
+  }
   targetStore.version = Number(remote.version || Date.now());
   ensureBootstrapAccounts(targetStore);
   return true;
@@ -540,6 +822,7 @@ function sanitizePublicAccount(acc) {
   return {
     userId: acc.userId,
     fullName: acc.fullName,
+    email: acc.email || undefined,
     handle: acc.handle,
     role: acc.role,
     collegeId: acc.collegeId,
@@ -621,17 +904,81 @@ app.post('/api/auth/request-otp', async (req, res) => {
   });
 });
 
+function buildAuthSessionToken(account, rememberMe = false) {
+  const ttlMs = rememberMe ? REMEMBER_SESSION_TTL_MS : SHORT_SESSION_TTL_MS;
+  return signSessionToken(
+    {
+      ...sanitizePublicAccount(account),
+      phone: account.phone,
+      sessionVersion: Number(account.sessionVersion || 1),
+      rememberMe: Boolean(rememberMe),
+    },
+    ttlMs
+  );
+}
+
+async function sendPasswordResetEmail(toEmail, fullName, resetUrl) {
+  const resendKey = (process.env.RESEND_API_KEY || '').trim();
+  const fromEmail = (process.env.RESET_FROM_EMAIL || 'CampusVerse <onboarding@resend.dev>').trim();
+  if (resendKey) {
+    try {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: fromEmail,
+          to: [toEmail],
+          subject: 'Reset your CampusVerse password',
+          text: `Hi ${fullName || 'Student'},\n\nUse this single-use link (valid for 30 minutes) to set a new CampusVerse password:\n${resetUrl}\n\nIf you did not request this, you can safely ignore this email.`,
+        }),
+      });
+      if (!res.ok) {
+        console.error(`Reset email provider HTTP ${res.status}`);
+      }
+      return;
+    } catch (err) {
+      console.error('Reset email provider failed:', err?.message || err);
+    }
+  }
+  if (!process.env.VERCEL && process.env.NODE_ENV !== 'test') {
+    console.log(`[CampusVerse Reset Mailer] Reset link for ${toEmail}: ${resetUrl}`);
+  }
+}
+
+function getResetTokenValidation(rawToken) {
+  const token = String(rawToken || '').trim();
+  if (!token || token.length < 16) {
+    return { valid: false, status: 400, reason: 'invalid', error: 'This password reset link is invalid or incomplete.' };
+  }
+  if (!store.passwordResetTokens) store.passwordResetTokens = {};
+  const entry = store.passwordResetTokens[hashResetToken(token)];
+  if (!entry) {
+    return { valid: false, status: 400, reason: 'invalid', error: 'This password reset link is invalid or has already been removed.' };
+  }
+  if (entry.usedAt) {
+    return { valid: false, status: 410, reason: 'used', error: 'This password reset link has already been used. Please request a new link.' };
+  }
+  if (Date.now() > Number(entry.expiresAt || 0)) {
+    return { valid: false, status: 410, reason: 'expired', error: 'This password reset link has expired (valid for 30 minutes). Please request a new link.' };
+  }
+  return { valid: true, status: 200, entry };
+}
+
 app.post('/api/auth/register', async (req, res) => {
   await syncStoreFromCloud(true);
   const {
     phone: rawPhone,
+    email: rawEmail,
     otp,
     otpToken,
     password,
     fullName,
     handle,
-    collegeId,
-    department,
+    collegeId = 'col-rathinam',
+    department = 'CSE',
     degree,
     academicYear,
     section,
@@ -639,36 +986,68 @@ app.post('/api/auth/register', async (req, res) => {
     selfieDataUrl,
     idFrontDataUrl,
     idBackDataUrl,
+    signupMode,
+    rememberMe,
   } = req.body || {};
 
-  const phone = normalizePhone(rawPhone);
-  if (phone.length < 10) return res.status(400).json({ error: 'Valid 10-digit mobile number is required.' });
-  if (!password || String(password).length < 6) {
-    return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+  const isStandardSignup = signupMode === 'standard';
+  const cleanEmail = rawEmail ? normalizeEmail(rawEmail) : '';
+  const phone = rawPhone ? normalizePhone(rawPhone) : '';
+
+  if (isStandardSignup) {
+    if (!cleanEmail || !isValidEmailFormat(cleanEmail)) {
+      return res.status(400).json({ error: 'Valid student email address is required.' });
+    }
+    if (phone && phone.length < 10) {
+      return res.status(400).json({ error: 'Enter a valid 10-digit mobile number or leave optional mobile blank.' });
+    }
+  } else {
+    if (phone.length < 10) {
+      return res.status(400).json({ error: 'Valid 10-digit mobile number is required.' });
+    }
+    if (cleanEmail && !isValidEmailFormat(cleanEmail)) {
+      return res.status(400).json({ error: 'Enter a valid email address.' });
+    }
+  }
+
+  const strengthError = validatePasswordStrength(password);
+  if (strengthError) {
+    return res.status(400).json({ error: strengthError });
   }
   if (!fullName || !collegeId || !department) {
     return res.status(400).json({ error: 'Full name, college, and department are required.' });
   }
-  if (!selfieDataUrl || !idFrontDataUrl || !idBackDataUrl) {
-    return res.status(400).json({ error: 'Selfie, ID front, and ID back uploads are required for verification.' });
+
+  if (!isStandardSignup) {
+    if (!selfieDataUrl || !idFrontDataUrl || !idBackDataUrl) {
+      return res.status(400).json({ error: 'Selfie, ID front, and ID back uploads are required for verification.' });
+    }
+    if (!verifyOtpChallenge(phone, otp, otpToken)) {
+      return res.status(401).json({ error: 'Invalid or expired OTP code. Request a fresh OTP.' });
+    }
   }
 
-  if (!verifyOtpChallenge(phone, otp, otpToken)) {
-    return res.status(401).json({ error: 'Invalid or expired OTP code. Request a fresh OTP.' });
-  }
-
-  if (store.authUsers[phone]) {
+  if (phone && store.authUsers[phone]) {
     return res.status(409).json({ error: 'An account with this mobile number already exists. Please sign in.' });
+  }
+  if (
+    cleanEmail &&
+    Object.values(store.authUsers).some((u) => u && normalizeEmail(u.email) === cleanEmail)
+  ) {
+    return res.status(409).json({ error: 'An account with this email address already exists. Please sign in.' });
   }
 
   const userId = `usr-${Date.now()}`;
   const cleanName = String(fullName).trim();
   const cleanHandle = (handle || cleanName.split(' ')[0]).replace(/^@/, '').toLowerCase() + Math.floor(Math.random() * 90 + 10);
+  const storageKey = phone || `email:${cleanEmail}`;
 
   const account = {
     userId,
-    phone,
+    phone: phone || undefined,
+    email: cleanEmail || undefined,
     passwordHash: hashPassword(String(password)),
+    sessionVersion: 1,
     role: 'student',
     collegeId,
     fullName: cleanName,
@@ -681,29 +1060,34 @@ app.post('/api/auth/register', async (req, res) => {
     verificationStatus: 'pending_verification',
   };
 
-  store.authUsers[phone] = account;
-  otpStore.delete(phone);
-  if (store.pendingOtps) delete store.pendingOtps[phone];
+  store.authUsers[storageKey] = account;
+  if (phone) {
+    otpStore.delete(phone);
+    if (store.pendingOtps) delete store.pendingOtps[phone];
+  }
 
-  // Store identity docs strictly inside private verification vault
-  const verEntry = {
-    id: `ver-${Date.now()}`,
-    userId,
-    collegeId,
-    fullName: account.fullName,
-    maskedPhone: `••••••${phone.slice(-4)}`,
-    department: account.department,
-    degree: account.degree,
-    academicYear: account.academicYear,
-    section: account.section,
-    rollNumber: account.rollNumber,
-    selfieDataUrl,
-    idFrontDataUrl,
-    idBackDataUrl,
-    status: 'pending_verification',
-    submittedAt: new Date().toISOString(),
-  };
-  store.verifications[userId] = verEntry;
+  const verEntry = selfieDataUrl && idFrontDataUrl && idBackDataUrl
+    ? {
+        id: `ver-${Date.now()}`,
+        userId,
+        collegeId,
+        fullName: account.fullName,
+        maskedPhone: phone ? `••••••${phone.slice(-4)}` : 'Email Auth',
+        department: account.department,
+        degree: account.degree,
+        academicYear: account.academicYear,
+        section: account.section,
+        rollNumber: account.rollNumber,
+        selfieDataUrl,
+        idFrontDataUrl,
+        idBackDataUrl,
+        status: 'pending_verification',
+        submittedAt: new Date().toISOString(),
+      }
+    : null;
+  if (verEntry) {
+    store.verifications[userId] = verEntry;
+  }
 
   // Keep shared workspace snapshot immediately in sync for all phones visiting the site
   if (!store.workspaceSnapshot || typeof store.workspaceSnapshot !== 'object') {
@@ -716,7 +1100,9 @@ app.post('/api/auth/register', async (req, res) => {
     verificationStatus: 'pending_verification',
     fullName: account.fullName,
     handle: account.handle,
-    avatarUrl: selfieDataUrl,
+    avatarUrl:
+      selfieDataUrl ||
+      'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=400&q=80',
     coverGradient: 'from-fuchsia-600 via-violet-600 to-cyan-500',
     department: account.department,
     degree: account.degree,
@@ -753,19 +1139,26 @@ app.post('/api/auth/register', async (req, res) => {
   store.workspaceSnapshot = {
     ...store.workspaceSnapshot,
     users: mergeArraysById(existingUsers, [publicUserCard]),
-    verifications: mergeArraysById(existingVerifs, stripHeavyVerificationDocs([verEntry])),
+    verifications: verEntry
+      ? mergeArraysById(existingVerifs, stripHeavyVerificationDocs([verEntry]))
+      : existingVerifs,
   };
 
-  recordAudit(collegeId, account.fullName, 'student', 'SUBMITTED_ID_VERIFICATION', `${account.department} • ${account.rollNumber}`);
+  recordAudit(
+    collegeId,
+    account.fullName,
+    'student',
+    verEntry ? 'SUBMITTED_ID_VERIFICATION' : 'ACCOUNT_REGISTERED',
+    `${account.department} • ${account.rollNumber}`
+  );
   await persistStore(store);
 
-  const token = signSessionToken({
-    ...sanitizePublicAccount(account),
-    phone: account.phone,
-  });
+  const token = buildAuthSessionToken(account, Boolean(rememberMe));
+  setAuthSessionCookie(res, req, token, Boolean(rememberMe));
   return res.status(201).json({
     token,
     user: sanitizePublicAccount(account),
+    rememberMe: Boolean(rememberMe),
     storage: getStorageDriver(),
     cloudPersistent: isCloudPersistent(),
   });
@@ -773,58 +1166,167 @@ app.post('/api/auth/register', async (req, res) => {
 
 app.post('/api/auth/login', async (req, res) => {
   await syncStoreFromCloud(true);
-  const phone = normalizePhone(req.body?.phone);
+  const identifier = String(req.body?.identifier || req.body?.email || req.body?.phone || '').trim();
   const password = String(req.body?.password || '');
+  const rememberMe = Boolean(req.body?.rememberMe);
   const otp = String(req.body?.otp || '').trim();
   const otpToken = req.body?.otpToken;
 
-  if (!checkRateLimit(`login:${phone}`, 25, 60_000)) {
+  const rateKey = identifier ? normalizeEmail(identifier) : 'anon';
+  if (!checkRateLimit(`login:${rateKey}`, 25, 60_000)) {
     return res.status(429).json({ error: 'Too many login attempts. Please wait a minute.' });
   }
 
-  const account = store.authUsers[phone];
+  const account = findAccountByIdentifier(identifier);
   if (!account) {
-    recordAudit('platform', phone ? `••••${phone.slice(-4)}` : 'unknown', 'guest', 'LOGIN_FAILED', 'Account not found');
+    recordAudit('platform', 'guest', 'guest', 'LOGIN_FAILED', 'Account lookup miss');
     await persistStore(store);
     return res.status(401).json({
       error: isCloudPersistent()
-        ? 'Invalid mobile number or password.'
+        ? 'Invalid email/mobile number or password.'
         : 'Account not found on this server instance because Vercel cloud database storage is disconnected (Blob quota suspended). Connect Neon Postgres, Upstash Redis, or Supabase in Vercel Storage.',
     });
   }
 
   if (!verifyPassword(password, account.passwordHash)) {
-    recordAudit('platform', phone ? `••••${phone.slice(-4)}` : 'unknown', 'guest', 'LOGIN_FAILED', 'Invalid password');
+    recordAudit('platform', account.fullName || 'guest', 'guest', 'LOGIN_FAILED', 'Invalid password');
     await persistStore(store);
-    return res.status(401).json({ error: 'Incorrect password for this mobile number.' });
+    return res.status(401).json({ error: 'Invalid email/mobile number or password.' });
   }
 
-  if (otp && !verifyOtpChallenge(phone, otp, otpToken)) {
+  const phoneKey = account.phone || normalizePhone(identifier);
+  if (otp && !verifyOtpChallenge(phoneKey, otp, otpToken)) {
     return res.status(401).json({ error: 'Invalid or expired OTP verification code.' });
   }
-  otpStore.delete(phone);
-  if (store.pendingOtps) delete store.pendingOtps[phone];
+  if (phoneKey) {
+    otpStore.delete(phoneKey);
+    if (store.pendingOtps) delete store.pendingOtps[phoneKey];
+  }
 
-  const token = signSessionToken({
-    ...sanitizePublicAccount(account),
-    phone: account.phone,
-  });
+  const token = buildAuthSessionToken(account, rememberMe);
+  setAuthSessionCookie(res, req, token, rememberMe);
 
-  recordAudit(account.collegeId, account.fullName, account.role, 'AUTH_LOGIN_SUCCESS', 'Signed session issued');
+  recordAudit(account.collegeId, account.fullName, account.role, 'AUTH_LOGIN_SUCCESS', 'HttpOnly session issued');
   await persistStore(store);
   return res.json({
     token,
     user: sanitizePublicAccount(account),
+    rememberMe,
     storage: getStorageDriver(),
     cloudPersistent: isCloudPersistent(),
   });
 });
 
+app.post('/api/auth/logout', (req, res) => {
+  clearAuthSessionCookie(res, req);
+  return res.json({ ok: true });
+});
+
+app.post('/api/auth/forgot-password', async (req, res) => {
+  await syncStoreFromCloud(true);
+  const email = normalizeEmail(req.body?.email);
+  if (!email || !isValidEmailFormat(email)) {
+    return res.status(400).json({ error: 'Please enter a valid email address.' });
+  }
+
+  const ip = String(req.ip || req.headers['x-forwarded-for'] || 'local');
+  if (!checkRateLimit(`forgot-ip:${ip}`, 15, 10 * 60_000) || !checkRateLimit(`forgot-email:${email}`, 3, 5 * 60_000)) {
+    return res.status(429).json({
+      error: 'Too many password reset requests. Please wait a minute before trying again.',
+      retryAfterSeconds: 60,
+    });
+  }
+
+  const account = Object.values(store.authUsers).find(
+    (u) => u && normalizeEmail(u.email) === email
+  );
+
+  if (account) {
+    if (!store.passwordResetTokens) store.passwordResetTokens = {};
+    // Invalidate previous active reset tokens for this account cleanly
+    for (const entry of Object.values(store.passwordResetTokens)) {
+      if (entry && entry.userId === account.userId && !entry.usedAt) {
+        entry.usedAt = 'superseded';
+      }
+    }
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = hashResetToken(rawToken);
+    const expiresAt = Date.now() + PASSWORD_RESET_TTL_MS;
+    store.passwordResetTokens[tokenHash] = {
+      userId: account.userId,
+      email,
+      createdAt: new Date().toISOString(),
+      expiresAt,
+      usedAt: null,
+    };
+
+    const allowedOrigin = resolveAllowedResetOrigin(req.body?.redirectOrigin || req.headers.origin);
+    const resetUrl = `${allowedOrigin}/reset-password?token=${rawToken}`;
+    latestResetPreviewByEmail.set(email, { rawToken, resetUrl, expiresAt, tokenHash });
+
+    recordAudit(account.collegeId, account.fullName, account.role, 'PASSWORD_RESET_REQUESTED', email);
+    await persistStore(store);
+    await sendPasswordResetEmail(email, account.fullName, resetUrl);
+  }
+
+  // Strictly identical response regardless of whether account exists (prevents email enumeration)
+  return res.json({
+    ok: true,
+    message: 'If an account exists, we sent a reset link.',
+    cooldownSeconds: 60,
+  });
+});
+
+app.get('/api/auth/reset-password/validate', async (req, res) => {
+  await syncStoreFromCloud(false);
+  const check = getResetTokenValidation(req.query?.token);
+  if (!check.valid) {
+    return res.status(check.status).json({ valid: false, reason: check.reason, error: check.error });
+  }
+  return res.json({
+    valid: true,
+    expiresAt: check.entry.expiresAt,
+  });
+});
+
+app.post('/api/auth/reset-password', async (req, res) => {
+  await syncStoreFromCloud(true);
+  const token = String(req.body?.token || '').trim();
+  const newPassword = String(req.body?.newPassword || '');
+
+  const check = getResetTokenValidation(token);
+  if (!check.valid) {
+    return res.status(check.status).json({ ok: false, reason: check.reason, error: check.error });
+  }
+
+  const strengthErr = validatePasswordStrength(newPassword);
+  if (strengthErr) {
+    return res.status(400).json({ ok: false, error: strengthErr });
+  }
+
+  const account = Object.values(store.authUsers).find((u) => u && u.userId === check.entry.userId);
+  if (!account) {
+    return res.status(400).json({ ok: false, reason: 'invalid', error: 'Account associated with this reset link no longer exists.' });
+  }
+
+  // Mark single-use token consumed & rotate session version cleanly
+  check.entry.usedAt = new Date().toISOString();
+  account.passwordHash = hashPassword(newPassword);
+  account.sessionVersion = Number(account.sessionVersion || 1) + 1;
+  clearAuthSessionCookie(res, req);
+
+  recordAudit(account.collegeId, account.fullName, account.role, 'PASSWORD_RESET_COMPLETED', account.email || account.userId);
+  await persistStore(store);
+
+  return res.json({
+    ok: true,
+    message: 'Your password has been updated. Please sign in with your new password.',
+  });
+});
+
 app.get('/api/auth/session', async (req, res) => {
   await syncStoreFromCloud(false);
-  const authHeader = req.headers.authorization || '';
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
-  const session = verifySessionToken(token);
+  const session = extractBearerSession(req);
   if (!session) return res.status(401).json({ error: 'Invalid or expired session.' });
   const account = Object.values(store.authUsers).find((u) => u.userId === session.userId);
   if (!account) {
@@ -838,15 +1340,14 @@ app.get('/api/auth/session', async (req, res) => {
 
 app.post('/api/auth/change-password', async (req, res) => {
   await syncStoreFromCloud(true);
-  const authHeader = req.headers.authorization || '';
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
-  const session = verifySessionToken(token);
+  const session = extractBearerSession(req);
   if (!session) return res.status(401).json({ error: 'Valid signed session required.' });
 
   const currentPassword = String(req.body?.currentPassword || '');
   const newPassword = String(req.body?.newPassword || '');
-  if (newPassword.length < 6) {
-    return res.status(400).json({ error: 'New password must be at least 6 characters.' });
+  const strengthErr = validatePasswordStrength(newPassword);
+  if (strengthErr) {
+    return res.status(400).json({ error: strengthErr });
   }
 
   const account = Object.values(store.authUsers).find((u) => u.userId === session.userId);
@@ -855,6 +1356,9 @@ app.post('/api/auth/change-password', async (req, res) => {
   }
 
   account.passwordHash = hashPassword(newPassword);
+  account.sessionVersion = Number(account.sessionVersion || 1) + 1;
+  const newToken = buildAuthSessionToken(account, Boolean(session.rememberMe));
+  setAuthSessionCookie(res, req, newToken, Boolean(session.rememberMe));
   recordAudit(account.collegeId, account.fullName, account.role, 'PASSWORD_CHANGED', 'Updated account credentials');
   await persistStore(store);
   return res.json({ ok: true });
@@ -862,9 +1366,7 @@ app.post('/api/auth/change-password', async (req, res) => {
 
 app.post('/api/admin/verifications/:userId/review', async (req, res) => {
   await syncStoreFromCloud(true);
-  const authHeader = req.headers.authorization || '';
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
-  const session = verifySessionToken(token);
+  const session = extractBearerSession(req);
   if (!session) {
     return res.status(401).json({ error: 'Admin authentication required.' });
   }
@@ -1145,9 +1647,319 @@ app.post('/api/chat/messages', async (req, res) => {
   return res.status(201).json({ ok: true, message: finalMsg, version: store.version, savedAt: new Date().toISOString() });
 });
 
+function extractBearerSession(req) {
+  const authHeader = req.headers.authorization || '';
+  const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  const cookieToken = parseCookies(req.headers.cookie)[AUTH_COOKIE_NAME] || null;
+  const token = bearerToken || cookieToken;
+  if (!token) return null;
+  const session = verifySessionToken(token);
+  if (!session) return null;
+  const account = Object.values(store.authUsers).find((u) => u.userId === session.userId);
+  if (account && Number(account.sessionVersion || 1) !== Number(session.sessionVersion || 1)) {
+    return null;
+  }
+  const effective = account ? { ...sanitizePublicAccount(account) } : sanitizePublicAccount(session);
+  return { ...effective, rememberMe: Boolean(session.rememberMe) };
+}
+
+function serializeCampaign(campaign, viewerUserId) {
+  const likedEntries = Array.isArray(campaign.likedEntries) ? campaign.likedEntries : [];
+  const hubMemberIds = Array.isArray(campaign.hubMemberIds) ? campaign.hubMemberIds : [];
+  return {
+    ...campaign,
+    likesCount: likedEntries.length,
+    hubMemberCount: hubMemberIds.length,
+    likedByMe: viewerUserId ? likedEntries.some((e) => e.userId === viewerUserId) : false,
+    joinedHubByMe: viewerUserId ? hubMemberIds.includes(viewerUserId) : false,
+  };
+}
+
+// ============================================================================
+// Hackathon Campaign, Verified Prize Draw, Hub & Team-Up Invite Endpoints
+// ============================================================================
+app.get('/api/hackathon/campaign', async (req, res) => {
+  await syncStoreFromCloud(false);
+  const campaign = ensureHackathonCampaign(store);
+  const actor = extractBearerSession(req);
+  const viewerId = actor?.userId || (typeof req.query?.viewerId === 'string' ? req.query.viewerId : null);
+  return res.json({
+    campaign: serializeCampaign(campaign, viewerId),
+    version: store.version,
+    storage: getStorageDriver(),
+    cloudPersistent: isCloudPersistent(),
+  });
+});
+
+app.post('/api/hackathon/campaign/like', async (req, res) => {
+  await syncStoreFromCloud(true);
+  const campaign = ensureHackathonCampaign(store);
+  const actor = extractBearerSession(req);
+  if (!actor) {
+    return res.status(401).json({
+      error: 'Please sign in with a verified student account to enter the prize draw.',
+      requiresAuth: true,
+    });
+  }
+  if (actor.verificationStatus !== 'approved') {
+    return res.status(403).json({
+      error: 'Your student ID verification must be approved before entering the prize draw (1 like per verified user).',
+      verificationStatus: actor.verificationStatus,
+    });
+  }
+
+  const already = campaign.likedEntries.find((entry) => entry.userId === actor.userId);
+  if (already) {
+    return res.status(409).json({
+      error: 'You have already entered the prize draw (one verified like per student).',
+      alreadyEntered: true,
+      campaign: serializeCampaign(campaign, actor.userId),
+    });
+  }
+
+  campaign.likedEntries.push({
+    userId: actor.userId,
+    fullName: actor.fullName,
+    handle: actor.handle || actor.userId,
+    collegeId: actor.collegeId || 'col-rathinam',
+    likedAt: new Date().toISOString(),
+  });
+  recordAudit(actor.collegeId, actor.fullName, actor.role, 'HACKATHON_PRIZE_DRAW_LIKE', campaign.id);
+  await persistStore(store);
+
+  return res.status(201).json({
+    ok: true,
+    entered: true,
+    campaign: serializeCampaign(campaign, actor.userId),
+  });
+});
+
+app.post('/api/hackathon/campaign/draw-winner', async (req, res) => {
+  await syncStoreFromCloud(true);
+  const campaign = ensureHackathonCampaign(store);
+  const actor = extractBearerSession(req);
+  if (!actor) {
+    return res.status(401).json({ error: 'Authentication required to trigger server-side prize draw.' });
+  }
+  const canDraw =
+    ['college_admin', 'hod', 'admin', 'principal', 'super_admin'].includes(actor.role) ||
+    actor.userId === campaign.hostUserId;
+  if (!canDraw) {
+    return res.status(403).json({
+      error: 'Only a verified College Admin or Buildathon Host can draw the official winner server-side.',
+    });
+  }
+  if (!campaign.likedEntries || campaign.likedEntries.length === 0) {
+    return res.status(400).json({ error: 'No verified prize draw entries yet.' });
+  }
+
+  const allowRedraw = Boolean(req.body?.redraw);
+  if (campaign.winner && !allowRedraw) {
+    return res.json({
+      ok: true,
+      alreadyDrawn: true,
+      winner: campaign.winner,
+      campaign: serializeCampaign(campaign, actor.userId),
+    });
+  }
+
+  const pool = campaign.likedEntries;
+  const winningIndex = crypto.randomInt(0, pool.length);
+  const selected = pool[winningIndex];
+  const winnerRecord = {
+    drawId: `draw-${crypto.randomUUID().slice(0, 8)}`,
+    userId: selected.userId,
+    fullName: selected.fullName,
+    handle: selected.handle,
+    collegeId: selected.collegeId,
+    pickedAt: new Date().toISOString(),
+    pickedBy: actor.fullName,
+    entryCountAtDraw: pool.length,
+    method: 'server-csprng-randomInt',
+  };
+
+  campaign.winner = winnerRecord;
+  campaign.drawHistory = [winnerRecord, ...(campaign.drawHistory || [])].slice(0, 10);
+  recordAudit(actor.collegeId, actor.fullName, actor.role, 'HACKATHON_WINNER_DRAWN', selected.fullName);
+  await persistStore(store);
+
+  return res.json({
+    ok: true,
+    winner: winnerRecord,
+    campaign: serializeCampaign(campaign, actor.userId),
+  });
+});
+
+app.post('/api/hackathon/campaign/hub/join', async (req, res) => {
+  await syncStoreFromCloud(false);
+  const campaign = ensureHackathonCampaign(store);
+  const actor = extractBearerSession(req);
+  const memberId = actor?.userId || String(req.body?.userId || '').trim();
+  if (!memberId) {
+    return res.status(400).json({ error: 'Missing member identifier.' });
+  }
+
+  const currentlyJoined = campaign.hubMemberIds.includes(memberId);
+  const requestedAction = req.body?.action === 'join' || req.body?.action === 'leave' ? req.body.action : 'toggle';
+  let joined = currentlyJoined;
+  if (requestedAction === 'join' && !currentlyJoined) {
+    campaign.hubMemberIds.push(memberId);
+    joined = true;
+  } else if (requestedAction === 'leave' && currentlyJoined) {
+    campaign.hubMemberIds = campaign.hubMemberIds.filter((id) => id !== memberId);
+    joined = false;
+  } else if (requestedAction === 'toggle') {
+    if (currentlyJoined) {
+      campaign.hubMemberIds = campaign.hubMemberIds.filter((id) => id !== memberId);
+      joined = false;
+    } else {
+      campaign.hubMemberIds.push(memberId);
+      joined = true;
+    }
+  }
+  campaign.hubMemberIds = Array.from(new Set(campaign.hubMemberIds));
+
+  await persistStore(store);
+  return res.json({
+    ok: true,
+    joined,
+    memberCount: campaign.hubMemberIds.length,
+    campaign: serializeCampaign(campaign, memberId),
+  });
+});
+
+app.post('/api/hackathon/campaign/connect', async (req, res) => {
+  await syncStoreFromCloud(false);
+  const campaign = ensureHackathonCampaign(store);
+  const actor = extractBearerSession(req);
+  const fromUserId = actor?.userId || String(req.body?.fromUserId || '').trim();
+  const fromName = actor?.fullName || String(req.body?.fromName || 'Verified Student').trim();
+  const targetUserId = String(req.body?.targetUserId || '').trim();
+  const targetName = String(req.body?.targetName || 'Campus Peer').trim();
+  const note = String(req.body?.note || '').trim().slice(0, 280);
+
+  if (!fromUserId || !targetUserId) {
+    return res.status(400).json({ error: 'fromUserId and targetUserId are required.' });
+  }
+  if (fromUserId === targetUserId) {
+    return res.status(400).json({ error: 'Cannot send a connect request to yourself.' });
+  }
+
+  const existing = campaign.connectRequests.find(
+    (r) => r.fromUserId === fromUserId && r.targetUserId === targetUserId
+  );
+  if (existing) {
+    return res.json({
+      ok: true,
+      alreadyRequested: true,
+      request: existing,
+      campaign: serializeCampaign(campaign, fromUserId),
+    });
+  }
+
+  const newReq = {
+    id: `creq-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    fromUserId,
+    fromName,
+    targetUserId,
+    targetName,
+    note: note || `Wants to collaborate on ${campaign.title}!`,
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+  };
+  campaign.connectRequests.unshift(newReq);
+  await persistStore(store);
+
+  return res.status(201).json({
+    ok: true,
+    request: newReq,
+    campaign: serializeCampaign(campaign, fromUserId),
+  });
+});
+
+app.post('/api/hackathon/campaign/invites', async (req, res) => {
+  await syncStoreFromCloud(false);
+  const campaign = ensureHackathonCampaign(store);
+  const actor = extractBearerSession(req);
+  const senderId = actor?.userId || String(req.body?.senderId || '').trim();
+  const senderName = actor?.fullName || String(req.body?.senderName || 'Student Builder').trim();
+  const senderCollege = String(req.body?.senderCollege || 'CAMPUS').trim().slice(0, 24);
+  const recipientId = String(req.body?.recipientId || 'usr-all').trim();
+  const recipientName = String(req.body?.recipientName || 'Open Squad Invite').trim();
+  const roleOffered = String(req.body?.roleOffered || 'Full-Stack / AI Teammate').trim().slice(0, 80);
+  const message = String(req.body?.message || '').trim().slice(0, 400);
+
+  if (!senderId || !message) {
+    return res.status(400).json({ error: 'Sender and invite message are required.' });
+  }
+
+  const newInvite = {
+    id: `tinv-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    senderId,
+    senderName,
+    senderCollege,
+    recipientId,
+    recipientName,
+    roleOffered,
+    message,
+    replies: [],
+    createdAt: new Date().toISOString(),
+  };
+  campaign.teamInvites.unshift(newInvite);
+  campaign.teamInvites = campaign.teamInvites.slice(0, 60);
+  await persistStore(store);
+
+  return res.status(201).json({
+    ok: true,
+    invite: newInvite,
+    campaign: serializeCampaign(campaign, senderId),
+  });
+});
+
+app.post('/api/hackathon/campaign/invites/:inviteId/reply', async (req, res) => {
+  await syncStoreFromCloud(false);
+  const campaign = ensureHackathonCampaign(store);
+  const actor = extractBearerSession(req);
+  const inviteId = String(req.params.inviteId || '');
+  const text = String(req.body?.text || '').trim().slice(0, 320);
+  const isQuickReply = Boolean(req.body?.isQuickReply);
+  const authorId = actor?.userId || String(req.body?.authorId || '').trim();
+  const authorName = actor?.fullName || String(req.body?.authorName || 'Student Peer').trim();
+
+  if (!text || !authorId) {
+    return res.status(400).json({ error: 'Reply text and authorId are required.' });
+  }
+
+  const invite = campaign.teamInvites.find((inv) => inv.id === inviteId);
+  if (!invite) {
+    return res.status(404).json({ error: 'Team invite not found.' });
+  }
+
+  const reply = {
+    id: `trep-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    authorId,
+    authorName,
+    text,
+    isQuickReply,
+    createdAt: new Date().toISOString(),
+  };
+  invite.replies = [...(invite.replies || []), reply];
+  await persistStore(store);
+
+  return res.status(201).json({
+    ok: true,
+    reply,
+    invite,
+    campaign: serializeCampaign(campaign, authorId),
+  });
+});
+
 // Durable Full-Website State Sync with lightweight version delta checks
 app.get('/api/state', async (req, res) => {
   await syncStoreFromCloud(false);
+  const campaign = ensureHackathonCampaign(store);
+  const actor = extractBearerSession(req);
+  const viewerId = actor?.userId || (typeof req.query?.viewerId === 'string' ? req.query.viewerId : null);
   const since = req.query?.since ? Number(req.query.since) : null;
   const driver = getStorageDriver();
   if (since && since === Number(store.version)) {
@@ -1172,6 +1984,7 @@ app.get('/api/state', async (req, res) => {
     unchanged: false,
     version: store.version,
     snapshot: safeSnapshot,
+    hackathonCampaign: serializeCampaign(campaign, viewerId),
     registeredMembers: Object.values(store.authUsers).map(sanitizePublicAccount),
     verificationsCount: Object.keys(store.verifications || {}).length,
     auditCount: (store.auditTrail || []).length,
@@ -1250,9 +2063,7 @@ app.put('/api/state', async (req, res) => {
 // Admin Overview Endpoint (Tenant-Isolated Student Directory & Private Verifications)
 app.get('/api/admin/overview', async (req, res) => {
   await syncStoreFromCloud(true);
-  const authHeader = req.headers.authorization || '';
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
-  const session = verifySessionToken(token);
+  const session = extractBearerSession(req);
   if (!session) {
     return res.status(401).json({ error: 'Admin authorization required.' });
   }

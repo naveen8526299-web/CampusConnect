@@ -9,11 +9,16 @@ export type NavTab =
   | 'reels'
   | 'hubs'
   | 'messages'
+  | 'hackathon'
   | 'hackathons'
   | 'study'
   | 'campus_hub'
   | 'gemini_ai'
-  | 'profile';
+  | 'profile'
+  | 'login'
+  | 'signup'
+  | 'forgot_password'
+  | 'reset_password';
 
 export interface College {
   id: string;
@@ -263,6 +268,84 @@ export interface HackathonEventListing {
   officialUrl?: string;
   requirementsChecklist?: string[];
   saved?: boolean;
+}
+
+export interface CampaignLikeEntry {
+  userId: string;
+  fullName: string;
+  handle: string;
+  collegeId: string;
+  likedAt: string;
+}
+
+export interface CampaignWinner {
+  drawId: string;
+  userId: string;
+  fullName: string;
+  handle: string;
+  collegeId: string;
+  pickedAt: string;
+  pickedBy?: string;
+  entryCountAtDraw: number;
+  method: string;
+}
+
+export interface CampaignConnectRequest {
+  id: string;
+  fromUserId: string;
+  fromName: string;
+  targetUserId: string;
+  targetName: string;
+  note: string;
+  status: 'pending' | 'accepted';
+  createdAt: string;
+}
+
+export interface CampaignInviteReply {
+  id: string;
+  authorId: string;
+  authorName: string;
+  text: string;
+  isQuickReply?: boolean;
+  createdAt: string;
+}
+
+export interface CampaignTeamInvite {
+  id: string;
+  senderId: string;
+  senderName: string;
+  senderCollege: string;
+  recipientId: string;
+  recipientName: string;
+  roleOffered: string;
+  message: string;
+  replies: CampaignInviteReply[];
+  createdAt: string;
+}
+
+export interface HackathonCampaign {
+  id: string;
+  title: string;
+  subtitle: string;
+  alertBanner: string;
+  endDateIso: string;
+  prizePool: string;
+  location: string;
+  hostUserId: string;
+  hostName: string;
+  hostCollegeShort: string;
+  hubId: string;
+  hubName: string;
+  likedEntries: CampaignLikeEntry[];
+  likesCount: number;
+  likedByMe: boolean;
+  winner: CampaignWinner | null;
+  drawHistory: CampaignWinner[];
+  hubMemberIds: string[];
+  hubMemberCount: number;
+  joinedHubByMe: boolean;
+  connectRequests: CampaignConnectRequest[];
+  teamInvites: CampaignTeamInvite[];
 }
 
 export interface AcademicReminder {

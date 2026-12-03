@@ -199,23 +199,23 @@ html[data-theme="light"] .cv-shell-bg :is(.text-slate-300, .text-slate-400) {
   color: #475569;
 }
 
-html[data-theme="light"] .cv-shell-bg :is(.text-cyan-200, .text-cyan-300) {
+html[data-theme="light"] .cv-shell-bg :is(.text-cyan-100, .text-cyan-200, .text-cyan-300) {
   color: #0369a1;
 }
 
-html[data-theme="light"] .cv-shell-bg :is(.text-fuchsia-200, .text-fuchsia-300) {
+html[data-theme="light"] .cv-shell-bg :is(.text-fuchsia-200, .text-fuchsia-300, .text-pink-100, .text-pink-200, .text-pink-300) {
   color: #7e22ce;
 }
 
-html[data-theme="light"] .cv-shell-bg :is(.text-emerald-200, .text-emerald-300) {
+html[data-theme="light"] .cv-shell-bg :is(.text-emerald-100, .text-emerald-200, .text-emerald-300) {
   color: #047857;
 }
 
-html[data-theme="light"] .cv-shell-bg :is(.text-amber-200, .text-amber-300) {
-  color: #b45309;
+html[data-theme="light"] .cv-shell-bg :is(.text-amber-50, .text-amber-100, .text-amber-200, .text-amber-300) {
+  color: #92400e;
 }
 
-html[data-theme="light"] .cv-shell-bg :is(.bg-slate-900, .bg-slate-950, .bg-slate-900\/80, .bg-slate-900\/90, .bg-slate-950\/95, .bg-slate-900\/70, .bg-slate-900\/75) {
+html[data-theme="light"] .cv-shell-bg :is(.bg-slate-900, .bg-slate-950, .bg-slate-900\/80, .bg-slate-900\/90, .bg-slate-950\/95, .bg-slate-900\/70, .bg-slate-900\/75, .bg-slate-950\/60, .bg-slate-950\/75, .bg-slate-950\/80) {
   background-color: #f8fafc;
 }
 
@@ -317,7 +317,8 @@ html[data-theme="light"] .cv-shell-bg [data-preserve-dark="true"] * {
   .skeleton-shimmer,
   .animate-spin,
   .animate-ping,
-  .animate-pulse {
+  .animate-pulse,
+  .animate-bounce {
     animation: none !important;
   }
   *, *::before, *::after {

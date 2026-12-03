@@ -14,6 +14,7 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
+  Trophy,
   User,
   X,
 } from 'lucide-react';
@@ -41,6 +42,7 @@ const ROUTE_ENTRIES: { id: NavTab; label: string; subtitle: string; icon: React.
   { id: 'reels', label: 'Campus Reels', subtitle: 'Short-form demos & build highlights', icon: Film },
   { id: 'messages', label: 'Chats & Live Collaboration', subtitle: 'Direct DMs, squad rooms & voice stage', icon: MessageCircle },
   { id: 'hubs', label: 'Learning Hubs', subtitle: 'Study channels, polls & shared tasks', icon: BookOpen },
+  { id: 'hackathon', label: 'Featured Hackathon Event (/hackathon)', subtitle: '3D toy poster, prize draw, hub & team invites', icon: Trophy },
   { id: 'hackathons', label: 'Hackathons & Squads', subtitle: 'Teammates, milestones & AI problem analyzer', icon: Rocket },
   { id: 'study', label: 'Study & Quizzes', subtitle: 'Deadlines, quiet hours & AI practice tests', icon: CalendarCheck },
   { id: 'campus_hub', label: 'Smart Campus Command Hub', subtitle: 'Notices, safety check-ins & admin portal', icon: Building2 },

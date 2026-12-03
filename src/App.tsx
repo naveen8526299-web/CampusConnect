@@ -12,7 +12,7 @@ import {
   Sparkles,
   Sun,
 } from 'lucide-react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { MobileNav } from './components/layout/MobileNav';
 import { SidebarNav } from './components/layout/SidebarNav';
 import { AboutShareModal } from './components/ui/AboutShareModal';
@@ -37,6 +37,9 @@ const GeminiAssistantView = lazy(() =>
 const HackathonsView = lazy(() =>
   import('./components/views/HackathonsView').then((m) => ({ default: m.HackathonsView }))
 );
+const HackathonCampaignView = lazy(() =>
+  import('./components/views/HackathonCampaignView').then((m) => ({ default: m.HackathonCampaignView }))
+);
 const LearningHubsView = lazy(() =>
   import('./components/views/LearningHubsView').then((m) => ({ default: m.LearningHubsView }))
 );
@@ -52,6 +55,18 @@ const StudyProductivityView = lazy(() =>
 const WorldSnapMapView = lazy(() =>
   import('./components/views/WorldSnapMapView').then((m) => ({ default: m.WorldSnapMapView }))
 );
+const LoginPage = lazy(() =>
+  import('./components/views/LoginPage').then((m) => ({ default: m.LoginPage }))
+);
+const SignupPage = lazy(() =>
+  import('./components/views/SignupPage').then((m) => ({ default: m.SignupPage }))
+);
+const ForgotPasswordPage = lazy(() =>
+  import('./components/views/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage }))
+);
+const ResetPasswordPage = lazy(() =>
+  import('./components/views/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage }))
+);
 
 const TAB_HEADINGS: Record<NavTab, { title: string; subtitle: string }> = {
   feed: { title: 'Campus Feed', subtitle: 'Stories, project launches & campus announcements' },
@@ -60,11 +75,27 @@ const TAB_HEADINGS: Record<NavTab, { title: string; subtitle: string }> = {
   reels: { title: 'Campus Reels', subtitle: 'Short-form demos & build logs' },
   hubs: { title: 'Learning Hubs', subtitle: 'Focused study channels, notes & polls' },
   messages: { title: 'Chats & Live Stage', subtitle: 'Direct DMs, squad discussions & voice rooms' },
+  hackathon: { title: 'Featured Hackathon Arena', subtitle: 'Interactive 3D poster, verified prize draw & team invites' },
   hackathons: { title: 'Hackathons & Squads', subtitle: 'Submissions, roles, deadlines & AI planning' },
   study: { title: 'Study & Quizzes', subtitle: 'Academic reminders, quiet hours & practice quizzes' },
   campus_hub: { title: 'Smart Campus Hub', subtitle: 'Official notices, internships, safety & ID vault' },
   gemini_ai: { title: 'Gemini AI Assistant', subtitle: 'Coursework, code review & hackathon strategy' },
   profile: { title: 'Profile & 3D Pass', subtitle: 'Digital identity pass, bio, skills & Snap Radar' },
+  login: { title: 'Sign In', subtitle: 'Secure HttpOnly cookie authentication' },
+  signup: { title: 'Create Account', subtitle: 'Join CampusVerse with student credentials' },
+  forgot_password: { title: 'Forgot Password', subtitle: 'Request a single-use password reset link' },
+  reset_password: { title: 'Reset Password', subtitle: 'Set a strong new password' },
+};
+
+const ProtectedRoute: React.FC<{ children: React.ReactElement }> = ({ children }) => {
+  const { authReady, isSignedOut } = useCampus();
+  const location = useLocation();
+  if (!authReady) return <ViewLoadingSkeleton />;
+  if (isSignedOut) {
+    const wanted = `${location.pathname}${location.search}`;
+    return <Navigate to={`/login?redirect=${encodeURIComponent(wanted)}`} replace />;
+  }
+  return children;
 };
 
 const ViewLoadingSkeleton: React.FC = () => (
@@ -189,27 +220,36 @@ const CampusShell: React.FC = () => {
 
           <main id="main-content" className="flex flex-1 flex-col px-4 py-6 pb-24 sm:px-6 lg:px-8 lg:pb-20">
             <div className="flex-1">
-              {/* Preview Mode Callout */}
-              {isSignedOut && (
+              {/* Preview Mode Callout (hidden on standalone auth pages) */}
+              {isSignedOut && !['login', 'signup', 'forgot_password', 'reset_password'].includes(activeTab) && (
                 <div className="mx-auto mb-5 flex max-w-6xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-400/30 bg-cyan-500/10 px-5 py-3 text-xs">
                   <div className="flex items-center gap-2 text-cyan-200">
                     <Sparkles className="h-4 w-4 shrink-0 text-cyan-300" />
                     <span>
-                      <strong>Interactive Preview Mode:</strong> Exploring CampusVerse demo feed & 50 km radar. Sign in or verify your College ID to post & sync across devices.
+                      <strong>Interactive Preview Mode:</strong> Exploring CampusVerse demo feed & 3D hackathon poster. Sign in to unlock chats, hubs, and verified prize draws.
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsAuthModalOpen(true)}
-                    className="ig-btn-gradient rounded-xl px-4 py-1.5 font-semibold text-white"
-                  >
-                    Sign In / Verify ID
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('signup')}
+                      className="rounded-xl border border-cyan-400/35 bg-cyan-500/15 px-3.5 py-1.5 font-semibold text-cyan-100 hover:bg-cyan-500/25"
+                    >
+                      Sign Up
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsAuthModalOpen(true)}
+                      className="ig-btn-gradient rounded-xl px-4 py-1.5 font-semibold text-white"
+                    >
+                      Sign In
+                    </button>
+                  </div>
                 </div>
               )}
 
-              {/* Student Verification Status Banner (if not approved) */}
-              {currentUser.verificationStatus !== 'approved' && (
+              {/* Student Verification Status Banner (if signed in & not approved) */}
+              {!isSignedOut && currentUser.verificationStatus !== 'approved' && (
                 <div className="mx-auto mb-5 flex max-w-6xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-5 py-3 text-xs">
                   <div className="flex items-center gap-2.5 text-amber-200">
                     {currentUser.verificationStatus === 'rejected' ? (
@@ -266,16 +306,21 @@ const CampusShell: React.FC = () => {
                     <Routes>
                       <Route path="/" element={<Navigate to="/feed" replace />} />
                       <Route path="/feed" element={<FeedView />} />
-                      <Route path="/connect" element={<ExplorePeopleView />} />
-                      <Route path="/world-map" element={<WorldSnapMapView />} />
-                      <Route path="/reels" element={<ReelsView />} />
-                      <Route path="/hubs" element={<LearningHubsView />} />
-                      <Route path="/messages" element={<MessagesView />} />
-                      <Route path="/hackathons" element={<HackathonsView />} />
-                      <Route path="/study" element={<StudyProductivityView />} />
-                      <Route path="/campus-hub" element={<CampusHubView />} />
-                      <Route path="/gemini" element={<GeminiAssistantView />} />
-                      <Route path="/profile" element={<ProfileView />} />
+                      <Route path="/login" element={<LoginPage />} />
+                      <Route path="/signup" element={<SignupPage />} />
+                      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                      <Route path="/reset-password" element={<ResetPasswordPage />} />
+                      <Route path="/connect" element={<ProtectedRoute><ExplorePeopleView /></ProtectedRoute>} />
+                      <Route path="/world-map" element={<ProtectedRoute><WorldSnapMapView /></ProtectedRoute>} />
+                      <Route path="/reels" element={<ProtectedRoute><ReelsView /></ProtectedRoute>} />
+                      <Route path="/hubs" element={<ProtectedRoute><LearningHubsView /></ProtectedRoute>} />
+                      <Route path="/messages" element={<ProtectedRoute><MessagesView /></ProtectedRoute>} />
+                      <Route path="/hackathon" element={<ProtectedRoute><HackathonCampaignView /></ProtectedRoute>} />
+                      <Route path="/hackathons" element={<ProtectedRoute><HackathonsView /></ProtectedRoute>} />
+                      <Route path="/study" element={<ProtectedRoute><StudyProductivityView /></ProtectedRoute>} />
+                      <Route path="/campus-hub" element={<ProtectedRoute><CampusHubView /></ProtectedRoute>} />
+                      <Route path="/gemini" element={<ProtectedRoute><GeminiAssistantView /></ProtectedRoute>} />
+                      <Route path="/profile" element={<ProtectedRoute><ProfileView /></ProtectedRoute>} />
                       <Route path="*" element={<Navigate to="/feed" replace />} />
                     </Routes>
                   </motion.div>
@@ -308,10 +353,17 @@ const CampusShell: React.FC = () => {
                 </button>
                 <button
                   type="button"
+                  onClick={() => setActiveTab('hackathon')}
+                  className="hover:text-white"
+                >
+                  Hackathon 3D
+                </button>
+                <button
+                  type="button"
                   onClick={() => setActiveTab('hackathons')}
                   className="hover:text-white"
                 >
-                  Hackathons
+                  Squads
                 </button>
                 <button
                   type="button"

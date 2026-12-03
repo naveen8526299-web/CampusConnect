@@ -9,10 +9,13 @@ const testDbPath = path.join(os.tmpdir(), `campusverse-test-${Date.now()}.json`)
 process.env.CAMPUSVERSE_DB_PATH = testDbPath;
 
 const {
+  ALLOWED_RESET_ORIGINS,
   app,
+  getLatestResetTokenForTests,
   hashPassword,
   normalizePhone,
   signSessionToken,
+  validatePasswordStrength,
   verifyPassword,
   verifySessionToken,
 } = await import('../server/index.js');
@@ -382,5 +385,345 @@ describe('Auth, Tenant Isolation & AI API Integration', () => {
       }),
     });
     assert.equal(thRes.status, 201);
+  });
+});
+
+describe('Hackathon Campaign, Verified Prize Draw, Hub & Team Invites', () => {
+  it('enforces one prize-draw like per verified user, picks winner server-side, and persists hub/connect/invites', async () => {
+    const initialRes = await fetch(`${baseUrl}/api/hackathon/campaign`);
+    assert.equal(initialRes.status, 200);
+    const { campaign: initialCampaign } = await initialRes.json();
+    assert.ok(initialCampaign.endDateIso);
+    assert.match(initialCampaign.alertBanner, /Hackathon alert/i);
+
+    // Unauthenticated like must fail with 401
+    const unauthLike = await fetch(`${baseUrl}/api/hackathon/campaign/like`, {
+      method: 'POST',
+    });
+    assert.equal(unauthLike.status, 401);
+
+    // Pending (unverified) newly registered student cannot enter prize draw (403)
+    const pendingPhone = `98${String(Date.now()).slice(-8)}`;
+    const otpData = await (
+      await fetch(`${baseUrl}/api/auth/request-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: pendingPhone }),
+      })
+    ).json();
+    const pendingReg = await (
+      await fetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phone: pendingPhone,
+          otp: otpData.demoOtp,
+          otpToken: otpData.otpToken,
+          password: 'PendingUser1!',
+          fullName: 'Pending Builder',
+          collegeId: 'col-horizon',
+          department: 'CSE',
+          degree: 'B.Tech',
+          academicYear: '2nd Year',
+          section: 'B',
+          rollNumber: 'NITH26PEND1',
+          selfieDataUrl: 'data:image/jpeg;base64,s',
+          idFrontDataUrl: 'data:image/jpeg;base64,f',
+          idBackDataUrl: 'data:image/jpeg;base64,b',
+        }),
+      })
+    ).json();
+
+    const pendingLikeRes = await fetch(`${baseUrl}/api/hackathon/campaign/like`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${pendingReg.token}` },
+    });
+    assert.equal(pendingLikeRes.status, 403);
+
+    // Approved verified student enters prize draw once (201), duplicate blocked (409)
+    const verifiedLogin = await (
+      await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: '9876543210', password: 'Campus@123' }),
+      })
+    ).json();
+
+    const firstLikeRes = await fetch(`${baseUrl}/api/hackathon/campaign/like`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${verifiedLogin.token}` },
+    });
+    assert.equal(firstLikeRes.status, 201);
+    const firstLikeData = await firstLikeRes.json();
+    assert.equal(firstLikeData.campaign.likedByMe, true);
+    assert.equal(firstLikeData.campaign.likesCount, initialCampaign.likesCount + 1);
+
+    const dupLikeRes = await fetch(`${baseUrl}/api/hackathon/campaign/like`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${verifiedLogin.token}` },
+    });
+    assert.equal(dupLikeRes.status, 409);
+    const dupLikeData = await dupLikeRes.json();
+    assert.equal(dupLikeData.alreadyEntered, true);
+    assert.equal(dupLikeData.campaign.likesCount, initialCampaign.likesCount + 1);
+
+    // Non-host non-admin cannot draw winner (403)
+    const unauthDraw = await fetch(`${baseUrl}/api/hackathon/campaign/draw-winner`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${pendingReg.token}`,
+      },
+      body: JSON.stringify({}),
+    });
+    assert.equal(unauthDraw.status, 403);
+
+    // Admin picks winner strictly server-side
+    const adminLogin = await (
+      await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: '9876500001', password: 'Admin@123' }),
+      })
+    ).json();
+    const drawRes = await fetch(`${baseUrl}/api/hackathon/campaign/draw-winner`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminLogin.token}`,
+      },
+      body: JSON.stringify({}),
+    });
+    assert.equal(drawRes.status, 200);
+    const drawData = await drawRes.json();
+    assert.ok(drawData.winner?.userId);
+    assert.equal(drawData.winner.method, 'server-csprng-randomInt');
+    assert.ok(
+      drawData.campaign.likedEntries.some((entry) => entry.userId === drawData.winner.userId)
+    );
+
+    // Join hub updates live member count in DB
+    const joinRes = await fetch(`${baseUrl}/api/hackathon/campaign/hub/join`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${verifiedLogin.token}`,
+      },
+      body: JSON.stringify({ action: 'join' }),
+    });
+    assert.equal(joinRes.status, 200);
+    const joinData = await joinRes.json();
+    assert.equal(joinData.joined, true);
+    assert.ok(joinData.campaign.hubMemberIds.includes('usr-aarav'));
+
+    // Connect request & team-up invite + quick reply persist cleanly
+    const connectRes = await fetch(`${baseUrl}/api/hackathon/campaign/connect`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${verifiedLogin.token}`,
+      },
+      body: JSON.stringify({
+        targetUserId: 'usr-maya',
+        targetName: 'Maya Deshmukh',
+        note: 'Excited to build together!',
+      }),
+    });
+    assert.equal(connectRes.status, 201);
+
+    const inviteRes = await fetch(`${baseUrl}/api/hackathon/campaign/invites`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${verifiedLogin.token}`,
+      },
+      body: JSON.stringify({
+        recipientId: 'usr-all',
+        recipientName: 'Open Squad Invite',
+        roleOffered: 'AI Engineer',
+        message: 'Looking for an ML partner for Track 1!',
+      }),
+    });
+    assert.equal(inviteRes.status, 201);
+    const { invite } = await inviteRes.json();
+
+    const replyRes = await fetch(
+      `${baseUrl}/api/hackathon/campaign/invites/${encodeURIComponent(invite.id)}/reply`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          authorId: 'usr-maya',
+          authorName: 'Maya Deshmukh',
+          text: "I'm in! Let's team up",
+          isQuickReply: true,
+        }),
+      }
+    );
+    assert.equal(replyRes.status, 201);
+    const replyData = await replyRes.json();
+    assert.equal(replyData.invite.replies.length, 1);
+    assert.equal(replyData.invite.replies[0].isQuickReply, true);
+  });
+});
+
+describe('Email Signup, HttpOnly Cookie Sessions, Rate Limit & Password Reset', () => {
+  it('enforces password strength rules and configures both reset redirect URLs', () => {
+    assert.ok(validatePasswordStrength('short1A'));
+    assert.ok(validatePasswordStrength('alllowercase1!'));
+    assert.equal(validatePasswordStrength('StrongPass1!'), null);
+    assert.ok(ALLOWED_RESET_ORIGINS.includes('http://localhost:5173'));
+    assert.ok(ALLOWED_RESET_ORIGINS.includes('https://campusverse-five.vercel.app'));
+  });
+
+  it('registers via email, sets HttpOnly cookie, handles Remember Me & logout, and executes single-use hashed password reset', async () => {
+    const email = `priya.${Date.now()}@rathinam.edu`;
+    const initialPass = 'CampusBuild1!';
+    const nextPass = 'CampusReset2@';
+
+    // Standard email signup sets HttpOnly session cookie
+    const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        signupMode: 'standard',
+        email,
+        fullName: 'Priya Nair',
+        collegeId: 'col-rathinam',
+        department: 'CSE',
+        password: initialPass,
+        rememberMe: true,
+      }),
+    });
+    assert.equal(regRes.status, 201);
+    const regCookie = regRes.headers.get('set-cookie') || '';
+    assert.match(regCookie, /campusverse_sid=/);
+    assert.match(regCookie, /HttpOnly/i);
+    assert.match(regCookie, /Max-Age=2592000/i);
+
+    const regCookiePair = regCookie.split(';')[0];
+
+    // Wrong password rejected (401)
+    const badLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: email, password: 'WrongPassword99!' }),
+    });
+    assert.equal(badLogin.status, 401);
+
+    // Cookie authenticates /api/auth/session cleanly
+    const sessRes = await fetch(`${baseUrl}/api/auth/session`, {
+      headers: { Cookie: regCookiePair },
+    });
+    assert.equal(sessRes.status, 200);
+    const sessData = await sessRes.json();
+    assert.equal(sessData.user.email, email);
+
+    // Logout clears cookie cleanly
+    const outRes = await fetch(`${baseUrl}/api/auth/logout`, { method: 'POST' });
+    assert.equal(outRes.status, 200);
+    assert.match(outRes.headers.get('set-cookie') || '', /Max-Age=0/i);
+
+    // Non-existent email returns identical neutral response as existing email (zero enumeration)
+    const missingForgot = await fetch(`${baseUrl}/api/auth/forgot-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'does.not.exist@rathinam.edu',
+        redirectOrigin: 'https://evil.example',
+      }),
+    });
+    assert.equal(missingForgot.status, 200);
+    const missingJson = await missingForgot.json();
+    assert.equal(missingJson.message, 'If an account exists, we sent a reset link.');
+
+    // Existing email returns identical message and falls back untrusted origin safely
+    const validForgot = await fetch(`${baseUrl}/api/auth/forgot-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email,
+        redirectOrigin: 'https://campusverse-five.vercel.app',
+      }),
+    });
+    assert.equal(validForgot.status, 200);
+    const validJson = await validForgot.json();
+    assert.equal(validJson.message, missingJson.message);
+
+    const preview = getLatestResetTokenForTests(email);
+    assert.ok(preview?.rawToken);
+    assert.ok(preview.resetUrl.startsWith('https://campusverse-five.vercel.app/reset-password?token='));
+
+    // Disk store holds only SHA-256 token hash, never raw token or plaintext password
+    const savedDisk = JSON.parse(fs.readFileSync(testDbPath, 'utf8'));
+    const diskText = JSON.stringify(savedDisk);
+    assert.equal(diskText.includes(preview.rawToken), false);
+    assert.equal(diskText.includes(initialPass), false);
+    assert.ok(savedDisk.passwordResetTokens[preview.tokenHash]);
+
+    // Validate invalid & valid reset tokens
+    const invalidVal = await fetch(`${baseUrl}/api/auth/reset-password/validate?token=badtoken1234567890`);
+    assert.equal(invalidVal.status, 400);
+    const goodVal = await fetch(
+      `${baseUrl}/api/auth/reset-password/validate?token=${encodeURIComponent(preview.rawToken)}`
+    );
+    assert.equal(goodVal.status, 200);
+
+    // Complete password reset
+    const resetRes = await fetch(`${baseUrl}/api/auth/reset-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: preview.rawToken, newPassword: nextPass }),
+    });
+    assert.equal(resetRes.status, 200);
+
+    // Single-use token rejects second attempt (410)
+    const replayRes = await fetch(`${baseUrl}/api/auth/reset-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: preview.rawToken, newPassword: 'AnotherPass1!' }),
+    });
+    assert.equal(replayRes.status, 410);
+
+    // Old session invalidated & old password rejected; new password succeeds without Remember Me (session cookie)
+    const staleCookieRes = await fetch(`${baseUrl}/api/auth/session`, {
+      headers: { Cookie: regCookiePair },
+    });
+    assert.equal(staleCookieRes.status, 401);
+
+    const oldPwLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: email, password: initialPass }),
+    });
+    assert.equal(oldPwLogin.status, 401);
+
+    const newPwLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: email, password: nextPass, rememberMe: false }),
+    });
+    assert.equal(newPwLogin.status, 200);
+    const newSetCookie = newPwLogin.headers.get('set-cookie') || '';
+    assert.match(newSetCookie, /HttpOnly/i);
+    assert.equal(/Max-Age=2592000/i.test(newSetCookie), false);
+
+    // Rate limiting kicks in after repeated forgot-password hits for same email (limit 3 in 5m)
+    await fetch(`${baseUrl}/api/auth/forgot-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    });
+    await fetch(`${baseUrl}/api/auth/forgot-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    });
+    const throttled = await fetch(`${baseUrl}/api/auth/forgot-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    });
+    assert.equal(throttled.status, 429);
   });
 });

@@ -42,6 +42,7 @@ const CAMPUS_ZONES = [
 export const CampusHubView: React.FC = () => {
   const {
     authToken,
+    isSignedOut,
     activeCollege,
     colleges,
     registerNewCollege,
@@ -106,9 +107,9 @@ export const CampusHubView: React.FC = () => {
   const canVerifyStudents = ['college_admin', 'hod', 'super_admin'].includes(currentUser.role);
 
   useEffect(() => {
-    if (!canVerifyStudents || !authToken) return;
+    if (!canVerifyStudents || isSignedOut) return;
     void syncAdminOverview();
-  }, [canVerifyStudents, authToken, subTab]);
+  }, [canVerifyStudents, isSignedOut, subTab]);
 
   const visibleVerifications = verifications.filter(
     (v) => currentUser.role === 'super_admin' || v.collegeId === currentUser.collegeId

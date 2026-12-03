@@ -154,12 +154,20 @@ export const AuthModal: React.FC = () => {
   ]);
 
   useEffect(() => {
-    if (!isAuthModalOpen) return;
+    if (!isAuthModalOpen) {
+      setLoginPassword('');
+      setRegPassword('');
+      return;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setIsAuthModalOpen(false);
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      setLoginPassword('');
+      setRegPassword('');
+    };
   }, [isAuthModalOpen, setIsAuthModalOpen]);
 
   if (!isAuthModalOpen) return null;
@@ -193,11 +201,14 @@ export const AuthModal: React.FC = () => {
   const handlePhoneLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    const submittedPassword = loginPassword;
+    setLoginPassword('');
+    setShowLoginPass(false);
     setBusy(true);
     try {
       const data = await loginWithPhoneApi(
         loginPhone,
-        loginPassword,
+        submittedPassword,
         useOtp2FA ? loginOtp : undefined,
         useOtp2FA ? loginOtpToken || undefined : undefined
       );
@@ -281,13 +292,16 @@ export const AuthModal: React.FC = () => {
       return;
     }
 
+    const submittedRegPassword = regPassword;
+    setRegPassword('');
+    setShowRegPass(false);
     setBusy(true);
     try {
       const apiResult = await registerVerifiedStudentApi({
         phone: regPhone,
         otp: regOtp,
         otpToken: regOtpToken || undefined,
-        password: regPassword,
+        password: submittedRegPassword,
         fullName,
         handle,
         collegeId,

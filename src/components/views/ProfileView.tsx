@@ -51,6 +51,8 @@ const QUICK_MOODS = [
 export const ProfileView: React.FC = () => {
   const {
     authToken,
+    isSignedOut,
+    signOut,
     currentUser,
     setActiveTab,
     activeCollege,
@@ -84,6 +86,13 @@ export const ProfileView: React.FC = () => {
   const [currentPassInput, setCurrentPassInput] = useState('');
   const [newPassInput, setNewPassInput] = useState('');
   const [changingPass, setChangingPass] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      setCurrentPassInput('');
+      setNewPassInput('');
+    };
+  }, []);
   const [galleryTab, setGalleryTab] = useState<
     'posts' | 'projects' | 'saved' | 'network' | 'snap_radar'
   >('snap_radar');
@@ -214,6 +223,13 @@ export const ProfileView: React.FC = () => {
               >
                 Switch Role / Account
               </button>
+              <button
+                type="button"
+                onClick={signOut}
+                className="rounded-2xl border border-rose-500/35 bg-rose-500/15 px-4 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+              >
+                Sign Out
+              </button>
             </div>
           </div>
 
@@ -340,35 +356,41 @@ export const ProfileView: React.FC = () => {
             </p>
             <input
               type="password"
+              autoComplete="current-password"
               value={currentPassInput}
               onChange={(e) => setCurrentPassInput(e.target.value)}
               placeholder="Current password"
+              aria-label="Current account password"
               className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
             />
             <input
               type="password"
+              autoComplete="new-password"
               value={newPassInput}
               onChange={(e) => setNewPassInput(e.target.value)}
-              placeholder="New password (min 6 chars)"
+              placeholder="New password (8+ chars, upper, lower, number)"
+              aria-label="New account password"
               className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
             />
             <button
               type="button"
-              disabled={changingPass || !authToken || newPassInput.length < 6}
+              disabled={changingPass || isSignedOut || newPassInput.length < 8}
               onClick={async () => {
-                if (!authToken) {
-                  showToast('Sign in with your mobile & password to update password.');
+                const curPw = currentPassInput;
+                const nextPw = newPassInput;
+                setCurrentPassInput('');
+                setNewPassInput('');
+                if (isSignedOut) {
+                  showToast('Sign in with your account to update password.');
                   return;
                 }
                 setChangingPass(true);
-                const res = await changePasswordApi(authToken, currentPassInput, newPassInput);
+                const res = await changePasswordApi(authToken, curPw, nextPw);
                 setChangingPass(false);
                 if (!res.ok) {
                   showToast(res.error || 'Could not update password');
                   return;
                 }
-                setCurrentPassInput('');
-                setNewPassInput('');
                 showToast('Password updated securely in vault!');
               }}
               className="w-full rounded-xl bg-amber-500/20 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/30 disabled:opacity-40"

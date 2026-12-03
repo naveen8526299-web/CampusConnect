@@ -17,6 +17,7 @@ import {
   Search,
   Sparkles,
   Sun,
+  Trophy,
   User,
   X,
 } from 'lucide-react';
@@ -41,6 +42,7 @@ const ALL_MOBILE_ROUTES: {
   { id: 'reels', label: 'Reels', desc: 'Campus Demos', icon: Film },
   { id: 'messages', label: 'Chats', desc: 'DMs & Live Stage', icon: MessageCircle },
   { id: 'hubs', label: 'Learning Hubs', desc: 'Channels & Polls', icon: BookOpen },
+  { id: 'hackathon', label: 'Hackathon 3D', desc: 'Poster & Prize Draw', icon: Trophy },
   { id: 'hackathons', label: 'Hackathons', desc: 'Teams & Deadlines', icon: Rocket },
   { id: 'study', label: 'Study & Quiz', desc: 'Alerts & AI Quiz', icon: CalendarCheck },
   { id: 'campus_hub', label: 'Campus Hub', desc: 'Notices & Vault', icon: Building2 },
@@ -53,6 +55,8 @@ export const MobileNav: React.FC<MobileNavProps> = ({ onOpenCommand, onOpenAbout
     activeTab,
     setActiveTab,
     currentUser,
+    isSignedOut,
+    signOut,
     threads,
     theme,
     toggleTheme,
@@ -297,6 +301,43 @@ export const MobileNav: React.FC<MobileNavProps> = ({ onOpenCommand, onOpenAbout
                   About & Share CampusVerse (campusverse-five.vercel.app)
                 </button>
               )}
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                {isSignedOut ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDrawerOpen(false);
+                      setIsAuthModalOpen(true);
+                    }}
+                    className="ig-btn-gradient col-span-2 rounded-2xl py-2.5 text-xs font-bold text-white"
+                  >
+                    Sign In / Register
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDrawerOpen(false);
+                        setActiveTab('profile');
+                      }}
+                      className="rounded-2xl border border-white/10 bg-white/5 py-2 text-xs font-semibold text-white"
+                    >
+                      My Profile
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDrawerOpen(false);
+                        signOut();
+                      }}
+                      className="rounded-2xl border border-rose-500/35 bg-rose-500/15 py-2 text-xs font-semibold text-rose-200"
+                    >
+                      Sign Out
+                    </button>
+                  </>
+                )}
+              </div>
             </motion.div>
           </motion.div>
         )}

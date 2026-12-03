@@ -18,6 +18,7 @@ import {
   Search,
   Sparkles,
   Sun,
+  Trophy,
   User,
 } from 'lucide-react';
 import { useCampus } from '../../context/CampusContext';
@@ -44,6 +45,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: 'messages', label: 'Chats & Live', icon: MessageCircle },
       { id: 'hubs', label: 'Learning Hubs', icon: BookOpen },
+      { id: 'hackathon', label: 'Hackathon 3D', icon: Trophy },
       { id: 'hackathons', label: 'Hackathons', icon: Rocket },
       { id: 'study', label: 'Study & Quizzes', icon: CalendarCheck },
     ],
@@ -68,6 +70,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({ onOpenCommand, onOpenAbo
     activeTab,
     setActiveTab,
     currentUser,
+    isSignedOut,
     activeCollege,
     colleges,
     setActiveCollegeId,
@@ -264,34 +267,46 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({ onOpenCommand, onOpenAbo
           )}
         </div>
         <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setIsAuthModalOpen(true)}
-          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-2xl border border-white/10 bg-white/[0.04] p-2 text-left transition hover:border-cyan-400/40 hover:bg-white/[0.08]"
-        >
-          <div className="ig-story-ring shrink-0 rounded-full p-[2px]">
-            <SmartImage
-              src={currentUser.avatarUrl}
-              alt={currentUser.fullName}
-              className="h-8 w-8 rounded-full object-cover"
-            />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-bold text-white">{currentUser.fullName}</p>
-            <p className="truncate font-mono text-[10px] text-slate-400">
-              {currentUser.role.replace('_', ' ').toUpperCase()}
-            </p>
-          </div>
-        </button>
-        <button
-          type="button"
-          onClick={signOut}
-          aria-label="Sign Out or Switch Account"
-          title="Sign Out / Login with Phone & Password"
-          className="rounded-2xl border border-white/10 bg-white/[0.04] p-2.5 text-slate-400 transition hover:bg-white/10 hover:text-white"
-        >
-          <LogOut className="h-4 w-4" />
-        </button>
+        {isSignedOut ? (
+          <button
+            type="button"
+            onClick={() => setIsAuthModalOpen(true)}
+            className="ig-btn-gradient flex flex-1 items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-bold text-white"
+          >
+            <span>Sign In / Register</span>
+          </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => setActiveTab('profile')}
+              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-2xl border border-white/10 bg-white/[0.04] p-2 text-left transition hover:border-cyan-400/40 hover:bg-white/[0.08]"
+            >
+              <div className="ig-story-ring shrink-0 rounded-full p-[2px]">
+                <SmartImage
+                  src={currentUser.avatarUrl}
+                  alt={currentUser.fullName}
+                  className="h-8 w-8 rounded-full object-cover"
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-bold text-white">{currentUser.fullName}</p>
+                <p className="truncate font-mono text-[10px] text-slate-400">
+                  {currentUser.role.replace('_', ' ').toUpperCase()}
+                </p>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={signOut}
+              aria-label="Sign Out"
+              title="Sign Out"
+              className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-2.5 text-rose-200 transition hover:bg-rose-500/20 hover:text-white"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          </>
+        )}
         </div>
       </div>
     </aside>

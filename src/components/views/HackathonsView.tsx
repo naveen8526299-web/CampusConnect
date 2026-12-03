@@ -170,16 +170,26 @@ export const HackathonsView: React.FC = () => {
             </p>
           </div>
 
-          <button
-            onClick={() => {
-              setViewMode('teams');
-              setShowCreateForm((v) => !v);
-            }}
-            className="ig-btn-gradient flex shrink-0 items-center gap-2 rounded-2xl px-5 py-3 text-sm font-semibold text-white"
-          >
-            <Plus className="h-4 w-4" />
-            {showCreateForm ? 'Close Form' : 'Launch Project Team'}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab('hackathon')}
+              className="inline-flex shrink-0 items-center gap-2 rounded-2xl border border-cyan-400/35 bg-cyan-500/15 px-4 py-3 text-xs font-bold text-cyan-200 transition hover:bg-cyan-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            >
+              <Trophy className="h-4 w-4 text-amber-300" />
+              3D Buildathon & Prize Draw (/hackathon)
+            </button>
+            <button
+              onClick={() => {
+                setViewMode('teams');
+                setShowCreateForm((v) => !v);
+              }}
+              className="ig-btn-gradient flex shrink-0 items-center gap-2 rounded-2xl px-5 py-3 text-sm font-semibold text-white"
+            >
+              <Plus className="h-4 w-4" />
+              {showCreateForm ? 'Close Form' : 'Launch Project Team'}
+            </button>
+          </div>
         </div>
 
         <div className="mt-5 flex flex-wrap gap-2">

@@ -27,6 +27,7 @@ import {
 import { useCampus } from '../../context/CampusContext';
 import { askGeminiAssistant } from '../../lib/api';
 import { CampusOrbit3D } from '../ui/CampusOrbit3D';
+import { HackathonPosterCard } from '../ui/HackathonPosterCard';
 import { AnimatedCounter, MagneticButton } from '../ui/MotionPrimitives';
 import { SmartImage } from '../ui/SmartImage';
 import { Tilt3DCard } from '../ui/Tilt3DCard';
@@ -258,6 +259,9 @@ export const FeedView: React.FC = () => {
             })}
           </div>
         </div>
+
+        {/* Featured 3D Toy Hackathon Poster Card */}
+        <HackathonPosterCard />
 
         {/* Feed Filter Pills */}
         <div className="flex flex-wrap items-center justify-between gap-3">

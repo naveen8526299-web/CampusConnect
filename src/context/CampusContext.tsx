@@ -24,13 +24,21 @@ import {
 import {
   type AuthUserSummary,
   createChatThreadApi,
+  createHackathonInviteApi,
+  drawHackathonWinnerApi,
   fetchAdminOverviewApi,
+  fetchHackathonCampaignApi,
   fetchServerSync,
   fetchSessionUserApi,
+  likeHackathonCampaignApi,
   logInstitutionalAudit,
+  logoutApi,
   pushServerStateSnapshot,
+  replyHackathonInviteApi,
   reviewVerificationApi,
   sendChatMessageApi,
+  sendHackathonConnectApi,
+  toggleJoinHackathonHubApi,
 } from '../lib/api';
 import type {
   AcademicReminder,
@@ -43,6 +51,7 @@ import type {
   College,
   DirectMessage,
   FeedPost,
+  HackathonCampaign,
   HackathonEventListing,
   HackathonMilestone,
   HackathonTeam,
@@ -64,8 +73,10 @@ interface CampusContextValue {
   setActiveTab: (tab: NavTab) => void;
   authToken: string | null;
   setAuthToken: (token: string | null) => void;
+  authReady: boolean;
   isSignedOut: boolean;
   signOut: () => void;
+  openLoginFlow: (redirectPath?: string) => void;
   colleges: College[];
   activeCollegeId: string;
   setActiveCollegeId: (id: string) => void;
@@ -179,6 +190,19 @@ interface CampusContextValue {
   }) => void;
   hackathons: HackathonTeam[];
   hackathonEvents: HackathonEventListing[];
+  hackathonCampaign: HackathonCampaign;
+  refreshHackathonCampaign: () => Promise<void>;
+  enterCampaignPrizeDraw: () => Promise<{ ok: boolean; alreadyEntered?: boolean; requiresAuth?: boolean; error?: string }>;
+  drawCampaignWinner: (redraw?: boolean) => Promise<{ ok: boolean; error?: string }>;
+  toggleJoinCampaignHub: () => Promise<void>;
+  sendCampaignConnectRequest: (targetUserId: string, note?: string) => Promise<boolean>;
+  sendCampaignTeamInvite: (payload: {
+    recipientId: string;
+    recipientName: string;
+    roleOffered: string;
+    message: string;
+  }) => Promise<boolean>;
+  replyToCampaignInvite: (inviteId: string, text: string, isQuickReply?: boolean) => Promise<boolean>;
   toggleSaveHackathonEvent: (eventId: string) => void;
   createHackathonTeam: (input: {
     title: string;
@@ -283,11 +307,16 @@ const TAB_TO_PATH: Record<NavTab, string> = {
   reels: '/reels',
   hubs: '/hubs',
   messages: '/messages',
+  hackathon: '/hackathon',
   hackathons: '/hackathons',
   study: '/study',
   campus_hub: '/campus-hub',
   gemini_ai: '/gemini',
   profile: '/profile',
+  login: '/login',
+  signup: '/signup',
+  forgot_password: '/forgot-password',
+  reset_password: '/reset-password',
 };
 
 const PATH_TO_TAB: Record<string, NavTab> = Object.fromEntries(
@@ -335,6 +364,108 @@ function enrichEvents(list: HackathonEventListing[]): HackathonEventListing[] {
   });
 }
 
+const DEFAULT_HACKATHON_CAMPAIGN: HackathonCampaign = {
+  id: 'campusverse-buildathon-2026',
+  title: 'CampusVerse 48H Smart Campus Buildathon',
+  subtitle: 'Coimbatore Inter-College 3D, AI & IoT Sprint',
+  alertBanner:
+    'Hackathon alert: Live sprint closes Dec 14, 2026 — verified student likes enter the ₹5,00,000 + Dev Kit prize draw!',
+  endDateIso: '2026-12-14T18:00:00.000Z',
+  prizePool: '₹5,00,000 + Meta & AI Hardware Kits',
+  location: 'Rathinam Techzone Arena, Coimbatore • Hybrid',
+  hostUserId: 'usr-aarav',
+  hostName: 'Aarav Menon',
+  hostCollegeShort: 'Rathinam College',
+  hubId: 'hub-hackathon-2026',
+  hubName: 'Buildathon Arena Hub',
+  likedEntries: [
+    {
+      userId: 'usr-maya',
+      fullName: 'Maya Deshmukh',
+      handle: 'maya.ux3d',
+      collegeId: 'col-aurora',
+      likedAt: '2026-12-01T10:15:00.000Z',
+    },
+    {
+      userId: 'usr-rohan',
+      fullName: 'Rohan Kulkarni',
+      handle: 'rohan.robotics',
+      collegeId: 'col-apex',
+      likedAt: '2026-12-01T11:20:00.000Z',
+    },
+    {
+      userId: 'usr-ananya',
+      fullName: 'Ananya Rao',
+      handle: 'ananya.ai',
+      collegeId: 'col-rathinam',
+      likedAt: '2026-12-02T09:30:00.000Z',
+    },
+    {
+      userId: 'usr-kabir',
+      fullName: 'Kabir Verma',
+      handle: 'kabir.iot',
+      collegeId: 'col-apex',
+      likedAt: '2026-12-02T14:45:00.000Z',
+    },
+  ],
+  likesCount: 4,
+  likedByMe: false,
+  winner: null,
+  drawHistory: [],
+  hubMemberIds: ['usr-maya', 'usr-rohan', 'usr-ananya', 'usr-kabir', 'usr-sneha'],
+  hubMemberCount: 5,
+  joinedHubByMe: false,
+  connectRequests: [
+    {
+      id: 'creq-seed-1',
+      fromUserId: 'usr-maya',
+      fromName: 'Maya Deshmukh',
+      targetUserId: 'usr-aarav',
+      targetName: 'Aarav Menon',
+      note: 'Let us team up on the 3D spatial frontend track!',
+      status: 'pending',
+      createdAt: '2026-12-02T12:10:00.000Z',
+    },
+  ],
+  teamInvites: [
+    {
+      id: 'tinv-seed-1',
+      senderId: 'usr-maya',
+      senderName: 'Maya Deshmukh',
+      senderCollege: 'AURA',
+      recipientId: 'usr-all',
+      recipientName: 'Open Squad Invite',
+      roleOffered: '3D UI / React Three Fiber Lead',
+      message:
+        'Building a spatial campus AR wayfinder for the 48h buildathon — looking for 1 backend/AI teammate!',
+      replies: [
+        {
+          id: 'trep-seed-1',
+          authorId: 'usr-rohan',
+          authorName: 'Rohan Kulkarni',
+          text: 'Count me in! Handling WebSockets + IoT node telemetry.',
+          isQuickReply: false,
+          createdAt: '2026-12-02T16:10:00.000Z',
+        },
+      ],
+      createdAt: '2026-12-02T15:50:00.000Z',
+    },
+    {
+      id: 'tinv-seed-2',
+      senderId: 'usr-ananya',
+      senderName: 'Ananya Rao',
+      senderCollege: 'RCAS',
+      recipientId: 'usr-all',
+      recipientName: 'Open Squad Invite',
+      roleOffered: 'AI / Gemini Agent Architect',
+      message:
+        'Looking for a UI designer and hardware builder near Rathinam Techzone for Track 1!',
+      replies: [],
+      createdAt: '2026-12-03T08:30:00.000Z',
+    },
+  ],
+};
+
 function mergeSeedThreads(list: MessageThread[]): MessageThread[] {
   const existingIds = new Set(list.map((t) => t.id));
   const missing = SEED_THREADS.filter((s) => !existingIds.has(s.id));
@@ -350,7 +481,8 @@ function mergeSeedMessages(list: DirectMessage[]): DirectMessage[] {
 export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const location = useLocation();
   const navigate = useNavigate();
-  const activeTab: NavTab = PATH_TO_TAB[location.pathname] || 'feed';
+  const normalizedPath = location.pathname.replace(/\/+$/, '') || '/';
+  const activeTab: NavTab = PATH_TO_TAB[normalizedPath] || 'feed';
   const setActiveTab = (tab: NavTab) => {
     navigate(TAB_TO_PATH[tab] || '/feed');
   };
@@ -382,6 +514,7 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [announcements, setAnnouncements] = useState<Announcement[]>(SEED_ANNOUNCEMENTS);
   const [hackathons, setHackathons] = useState<HackathonTeam[]>(SEED_HACKATHONS);
   const [hackathonEvents, setHackathonEvents] = useState<HackathonEventListing[]>(SEED_HACKATHON_EVENTS);
+  const [hackathonCampaign, setHackathonCampaign] = useState<HackathonCampaign>(DEFAULT_HACKATHON_CAMPAIGN);
   const [reminders, setReminders] = useState<AcademicReminder[]>(SEED_REMINDERS);
   const [quietHoursEnabled, setQuietHoursEnabled] = useState<boolean>(false);
   const [quizzes, setQuizzes] = useState<CampusQuiz[]>(SEED_QUIZZES);
@@ -401,6 +534,7 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }>({ storage: 'checking', cloudPersistent: true, blobSuspended: false });
   const [serverHydrated, setServerHydrated] = useState<boolean>(false);
   const [serverSyncError, setServerSyncError] = useState<boolean>(false);
+  const [authReady, setAuthReady] = useState<boolean>(false);
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     try {
       return localStorage.getItem('campusverse_theme') === 'light' ? 'light' : 'dark';
@@ -417,7 +551,27 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [viewingStoryId, setViewingStoryId] = useState<string | null>(null);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(true);
+  const [isAuthModalOpen, setIsAuthModalOpenState] = useState<boolean>(false);
+
+  const openLoginFlow = (redirectPath?: string) => {
+    const target = redirectPath || `${location.pathname}${location.search}` || '/feed';
+    const isAuthRoute = ['/login', '/signup', '/forgot-password', '/reset-password'].includes(
+      location.pathname
+    );
+    const dest =
+      !isAuthRoute && target && target !== '/feed'
+        ? `/login?redirect=${encodeURIComponent(target)}`
+        : '/login';
+    navigate(dest);
+  };
+
+  const setIsAuthModalOpen = (open: boolean) => {
+    if (open) {
+      openLoginFlow();
+    } else {
+      setIsAuthModalOpenState(false);
+    }
+  };
 
   const mergeRegisteredMembersIntoUsers = (
     baseUsers: CampusUser[],
@@ -529,17 +683,10 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       idBackDataUrl: '',
     }));
 
-  const saveLightweightSession = (
-    token: string | null,
-    uId: string,
-    cId: string,
-    signedOut: boolean
-  ) => {
+  const saveLightweightSession = () => {
+    // Session token stays strictly in server HttpOnly cookie; remove any legacy JS session storage key
     try {
-      localStorage.setItem(
-        SESSION_KEY,
-        JSON.stringify({ authToken: token, currentUserId: uId, activeCollegeId: cId, isSignedOut: signedOut })
-      );
+      localStorage.removeItem(SESSION_KEY);
     } catch {
       // Ignore storage error
     }
@@ -587,7 +734,7 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const syncAdminOverview = async () => {
-    if (!authToken) return;
+    if (isSignedOut) return;
     const overview = await fetchAdminOverviewApi(authToken);
     if (!overview) return;
     skipNextCloudPushRef.current = true;
@@ -606,15 +753,13 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   useEffect(() => {
-    let storedToken: string | null = null;
     skipNextCloudPushRef.current = true;
 
     try {
-      // Load lightweight session token first (immune to image storage quota limits)
-      const sessionRaw = localStorage.getItem(SESSION_KEY);
+      // Scrub any legacy client-side auth token storage cleanly; session auth relies on HttpOnly cookie
+      localStorage.removeItem(SESSION_KEY);
       const saved = localStorage.getItem(STORAGE_KEY);
       const parsed = saved ? JSON.parse(saved) : null;
-      const sessParsed = sessionRaw ? JSON.parse(sessionRaw) : null;
 
       if (parsed) {
         if (parsed.colleges) setColleges(mergeCollegesById(parsed.colleges));
@@ -641,39 +786,27 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (parsed.blockedUserIds) setBlockedUserIds(parsed.blockedUserIds);
         if (parsed.deletedPostIds) setDeletedPostIds(parsed.deletedPostIds);
       }
-
-      const tokenSource = sessParsed?.authToken ? sessParsed : parsed;
-      const hasValidLocalSession = Boolean(tokenSource?.authToken && tokenSource?.isSignedOut !== true);
-      if (hasValidLocalSession) {
-        storedToken = tokenSource.authToken;
-        setAuthToken(tokenSource.authToken);
-        setIsSignedOut(false);
-        setIsAuthModalOpen(false);
-        if (tokenSource.currentUserId) setCurrentUserId(tokenSource.currentUserId);
-        if (tokenSource.activeCollegeId) setActiveCollegeId(tokenSource.activeCollegeId);
-      } else {
-        setAuthToken(null);
-        setIsSignedOut(true);
-        setIsAuthModalOpen(true);
-      }
     } catch {
       // Ignore malformed storage
     }
 
-    if (storedToken) {
-      void fetchSessionUserApi(storedToken).then((sessionUser) => {
-        if (!sessionUser) {
-          setAuthToken(null);
-          setIsSignedOut(true);
-          setIsAuthModalOpen(true);
-          saveLightweightSession(null, 'usr-aarav', 'col-rathinam', true);
-          return;
-        }
-        setCurrentUserId(sessionUser.userId);
-        setActiveCollegeId(sessionUser.collegeId);
-        saveLightweightSession(storedToken, sessionUser.userId, sessionUser.collegeId, false);
-        setUsers((prev) =>
-          prev.map((u) =>
+    // Check active HttpOnly cookie session directly on server
+    void fetchSessionUserApi().then((sessionUser) => {
+      if (!sessionUser) {
+        setAuthToken(null);
+        setIsSignedOut(true);
+        saveLightweightSession();
+        setAuthReady(true);
+        return;
+      }
+      setIsSignedOut(false);
+      setIsAuthModalOpenState(false);
+      setCurrentUserId(sessionUser.userId);
+      setActiveCollegeId(sessionUser.collegeId);
+      setUsers((prev) => {
+        const exists = prev.some((u) => u.id === sessionUser.userId);
+        if (exists) {
+          return prev.map((u) =>
             u.id === sessionUser.userId
               ? {
                   ...u,
@@ -681,13 +814,54 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                   verified: sessionUser.verificationStatus === 'approved',
                 }
               : u
-          )
-        );
+          );
+        }
+        return [
+          {
+            id: sessionUser.userId,
+            collegeId: sessionUser.collegeId || 'col-rathinam',
+            role: (sessionUser.role as CampusUser['role']) || 'student',
+            verificationStatus: (sessionUser.verificationStatus as VerificationStatus) || 'pending_verification',
+            fullName: sessionUser.fullName,
+            handle: sessionUser.handle || sessionUser.fullName.toLowerCase().replace(/[^a-z0-9]/g, ''),
+            avatarUrl: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=400&q=80',
+            coverGradient: 'from-fuchsia-600 via-violet-600 to-cyan-500',
+            department: sessionUser.department || 'CSE',
+            degree: sessionUser.degree || 'B.Tech',
+            academicYear: sessionUser.academicYear || '1st Year',
+            section: sessionUser.section || 'A',
+            rollNumber: sessionUser.rollNumber || '',
+            bio: `${sessionUser.degree || 'B.Tech'} ${sessionUser.department || 'Campus'} member.`,
+            skills: ['Collaboration'],
+            interests: ['Campus Community'],
+            internshipInterests: [],
+            certifications: [],
+            hackathonCount: 0,
+            projects: [],
+            openToHackathons: true,
+            verified: sessionUser.verificationStatus === 'approved',
+            followersCount: 1,
+            followingCount: 1,
+            isOnline: true,
+            xp: 120,
+            coins: 40,
+            level: 1,
+            privacy: {
+              showEmail: false,
+              showPhone: false,
+              showLocation: true,
+              allowCrossCollegeConnect: true,
+              showProjectsPublicly: true,
+            },
+          },
+          ...prev,
+        ];
       });
-    }
+      setAuthReady(true);
+    });
 
     // Hydrate durable store so all phones share registered members, messages, stories & posts
-    void fetchServerSync().then((sync) => {
+    void fetchServerSync(undefined, currentUserIdRef.current).then((sync) => {
       if (sync) {
         setServerSyncError(false);
         if (typeof sync.version === 'number') lastServerVersionRef.current = sync.version;
@@ -698,6 +872,7 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         });
         if (!sync.unchanged) {
           applySharedSnapshot(sync.snapshot as Record<string, any> | null, sync.registeredMembers);
+          if (sync.hackathonCampaign) setHackathonCampaign(sync.hackathonCampaign);
         }
       } else {
         setServerSyncError(true);
@@ -705,6 +880,16 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setServerHydrated(true);
     });
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    void fetchHackathonCampaignApi(authToken, currentUserId).then((camp) => {
+      if (active && camp) setHackathonCampaign(camp);
+    });
+    return () => {
+      active = false;
+    };
+  }, [authToken, currentUserId]);
 
   useEffect(() => {
     try {
@@ -723,7 +908,7 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const retryServerSync = async () => {
     setServerSyncError(false);
-    const sync = await fetchServerSync();
+    const sync = await fetchServerSync(undefined, currentUserId);
     if (sync) {
       if (typeof sync.version === 'number') lastServerVersionRef.current = sync.version;
       setCloudStatus({
@@ -733,6 +918,7 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
       if (!sync.unchanged) {
         applySharedSnapshot(sync.snapshot as Record<string, any> | null, sync.registeredMembers);
+        if (sync.hackathonCampaign) setHackathonCampaign(sync.hackathonCampaign);
       }
       showToast('Synced with CampusVerse server');
     } else {
@@ -744,10 +930,11 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Multi-mobile live cross-device sync (delta version check avoids zero-change re-renders!)
   useEffect(() => {
     if (!serverHydrated) return;
-    const pollIntervalMs = location.pathname === '/messages' ? 4500 : 12000;
+    const pollIntervalMs =
+      location.pathname === '/messages' || location.pathname === '/hackathon' ? 4500 : 12000;
     const interval = setInterval(() => {
       if (document.hidden || Date.now() < localWriteLockUntilRef.current) return;
-      void fetchServerSync(lastServerVersionRef.current).then((sync) => {
+      void fetchServerSync(lastServerVersionRef.current, currentUserIdRef.current).then((sync) => {
         if (!sync || Date.now() < localWriteLockUntilRef.current) return;
         if (typeof sync.version === 'number') lastServerVersionRef.current = sync.version;
         if (sync.unchanged) return;
@@ -757,13 +944,14 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           blobSuspended: Boolean(sync.blobSuspended),
         });
         applySharedSnapshot(sync.snapshot as Record<string, any> | null, sync.registeredMembers);
+        if (sync.hackathonCampaign) setHackathonCampaign(sync.hackathonCampaign);
       });
     }, pollIntervalMs);
     return () => clearInterval(interval);
   }, [serverHydrated, location.pathname]);
 
   useEffect(() => {
-    saveLightweightSession(authToken, currentUserId, activeCollegeId, isSignedOut);
+    saveLightweightSession();
   }, [authToken, currentUserId, activeCollegeId, isSignedOut]);
 
   useEffect(() => {
@@ -793,17 +981,19 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       blockedUserIds,
       deletedPostIds,
     };
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(localPayload));
-    } catch {
-      // Ignore quota exceeded on secondary cache; SESSION_KEY stays tiny and intact
+    if (!isSignedOut) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(localPayload));
+      } catch {
+        // Ignore quota exceeded
+      }
     }
 
     if (skipNextCloudPushRef.current) {
       skipNextCloudPushRef.current = false;
       return;
     }
-    if (!serverHydrated || isSignedOut || !authToken) return;
+    if (!serverHydrated || isSignedOut) return;
 
     const sharedSnapshot = {
       colleges,
@@ -917,10 +1107,30 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const signOut = () => {
+    skipNextCloudPushRef.current = true;
+    void logoutApi();
     setAuthToken(null);
     setIsSignedOut(true);
-    setIsAuthModalOpen(true);
-    showToast('Signed out securely');
+    setIsAuthModalOpenState(false);
+    setCurrentUserId('usr-aarav');
+    setActiveCollegeId('col-rathinam');
+    setVerifications(SEED_VERIFICATIONS);
+    setNotifications(SEED_NOTIFICATIONS);
+    setAuditLogs(SEED_AUDIT_LOGS);
+    setMessages(SEED_MESSAGES);
+    setThreads(SEED_THREADS);
+    setPosts(SEED_POSTS);
+    setHackathonCampaign(DEFAULT_HACKATHON_CAMPAIGN);
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(SESSION_KEY);
+      localStorage.removeItem('campusverse_state_v2');
+      sessionStorage.clear();
+    } catch {
+      // Ignore storage error
+    }
+    navigate('/login');
+    showToast('Signed out securely and cleared cached session data');
   };
 
   const loginSuccessApply: CampusContextValue['loginSuccessApply'] = (payload) => {
@@ -2047,6 +2257,148 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     showToast('Profile updated');
   };
 
+  const refreshHackathonCampaign = async () => {
+    const camp = await fetchHackathonCampaignApi(authToken, currentUser.id);
+    if (camp) setHackathonCampaign(camp);
+  };
+
+  const enterCampaignPrizeDraw: CampusContextValue['enterCampaignPrizeDraw'] = async () => {
+    if (isSignedOut) {
+      openLoginFlow('/hackathon');
+      showToast('Sign in with a verified student account to enter the 1-like prize draw.');
+      return { ok: false, requiresAuth: true, error: 'Sign in required' };
+    }
+    const res = await likeHackathonCampaignApi(authToken);
+    if (res.campaign) setHackathonCampaign(res.campaign);
+    if (res.requiresAuth) {
+      openLoginFlow('/hackathon');
+      showToast(res.error || 'Please sign in to enter the prize draw.');
+      return { ok: false, requiresAuth: true, error: res.error };
+    }
+    if (res.alreadyEntered) {
+      showToast('Already entered! One verified like per student counts.');
+      return { ok: false, alreadyEntered: true, error: res.error };
+    }
+    if (!res.ok) {
+      showToast(res.error || 'Could not enter prize draw right now.');
+      return { ok: false, error: res.error };
+    }
+    awardXP(35, 15);
+    showToast('Entered Hackathon Prize Draw! (+35 XP)');
+    return { ok: true };
+  };
+
+  const drawCampaignWinner: CampusContextValue['drawCampaignWinner'] = async (redraw = false) => {
+    if (isSignedOut) {
+      openLoginFlow('/hackathon');
+      showToast('Sign in as Buildathon Host or Campus Admin to draw winner.');
+      return { ok: false, error: 'Authentication required' };
+    }
+    const res = await drawHackathonWinnerApi(authToken, redraw);
+    if (res.campaign) setHackathonCampaign(res.campaign);
+    if (!res.ok) {
+      showToast(res.error || 'Winner draw could not complete.');
+      return { ok: false, error: res.error };
+    }
+    if (res.campaign?.winner) {
+      showToast(`Server Prize Winner Picked: ${res.campaign.winner.fullName}!`);
+    }
+    return { ok: true };
+  };
+
+  const toggleJoinCampaignHub = async () => {
+    const wasJoined =
+      hackathonCampaign.joinedHubByMe || hackathonCampaign.hubMemberIds.includes(currentUser.id);
+    localWriteLockUntilRef.current = Date.now() + 2500;
+    setHackathonCampaign((prev) => {
+      const nextIds = wasJoined
+        ? prev.hubMemberIds.filter((id) => id !== currentUser.id)
+        : Array.from(new Set([...prev.hubMemberIds, currentUser.id]));
+      return {
+        ...prev,
+        hubMemberIds: nextIds,
+        hubMemberCount: nextIds.length,
+        joinedHubByMe: !wasJoined,
+      };
+    });
+    const res = await toggleJoinHackathonHubApi(
+      authToken,
+      currentUser.id,
+      wasJoined ? 'leave' : 'join'
+    );
+    if (res.campaign) setHackathonCampaign(res.campaign);
+    if (!wasJoined) awardXP(25, 10);
+    showToast(wasJoined ? 'Left Buildathon Arena Hub' : 'Joined Buildathon Arena Hub! (+25 XP)');
+  };
+
+  const sendCampaignConnectRequest = async (targetUserId: string, note?: string) => {
+    if (targetUserId === currentUser.id) return false;
+    const targetUser = users.find((u) => u.id === targetUserId);
+    const targetName = targetUser?.fullName || hackathonCampaign.hostName || 'Buildathon Host';
+    if (!connectedUserIds.includes(targetUserId)) {
+      toggleConnectUser(targetUserId);
+    }
+    const res = await sendHackathonConnectApi(authToken, {
+      fromUserId: currentUser.id,
+      fromName: currentUser.fullName,
+      targetUserId,
+      targetName,
+      note,
+    });
+    if (res.campaign) setHackathonCampaign(res.campaign);
+    if (res.ok) {
+      showToast(
+        res.alreadyRequested
+          ? `Connect request already active with ${targetName}`
+          : `Connect request sent to ${targetName}!`
+      );
+      return true;
+    }
+    showToast(res.error || 'Could not send connect request.');
+    return false;
+  };
+
+  const sendCampaignTeamInvite: CampusContextValue['sendCampaignTeamInvite'] = async (payload) => {
+    const res = await createHackathonInviteApi(authToken, {
+      senderId: currentUser.id,
+      senderName: currentUser.fullName,
+      senderCollege: activeCollege.code || activeCollege.shortName,
+      recipientId: payload.recipientId,
+      recipientName: payload.recipientName,
+      roleOffered: payload.roleOffered,
+      message: payload.message,
+    });
+    if (res.campaign) setHackathonCampaign(res.campaign);
+    if (!res.ok) {
+      showToast(res.error || 'Could not post team-up invite.');
+      return false;
+    }
+    awardXP(20, 5);
+    showToast(`Team-up invite sent to ${payload.recipientName}! (+20 XP)`);
+    return true;
+  };
+
+  const replyToCampaignInvite: CampusContextValue['replyToCampaignInvite'] = async (
+    inviteId,
+    text,
+    isQuickReply = false
+  ) => {
+    const res = await replyHackathonInviteApi(authToken, inviteId, {
+      authorId: currentUser.id,
+      authorName: currentUser.fullName,
+      text,
+      isQuickReply,
+    });
+    if (res.campaign) setHackathonCampaign(res.campaign);
+    if (!res.ok) {
+      showToast(res.error || 'Could not send invite reply.');
+      return false;
+    }
+    awardXP(10, 2);
+    showToast('Team reply delivered!');
+    return true;
+  };
+
   return (
     <CampusContext.Provider
       value={{
@@ -2054,8 +2406,10 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setActiveTab,
         authToken,
         setAuthToken,
+        authReady,
         isSignedOut,
         signOut,
+        openLoginFlow,
         colleges,
         activeCollegeId,
         setActiveCollegeId,
@@ -2106,6 +2460,14 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         publishAnnouncement,
         hackathons,
         hackathonEvents,
+        hackathonCampaign,
+        refreshHackathonCampaign,
+        enterCampaignPrizeDraw,
+        drawCampaignWinner,
+        toggleJoinCampaignHub,
+        sendCampaignConnectRequest,
+        sendCampaignTeamInvite,
+        replyToCampaignInvite,
         toggleSaveHackathonEvent,
         createHackathonTeam,
         applyToHackathon,
