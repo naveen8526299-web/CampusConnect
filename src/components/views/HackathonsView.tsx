@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BellPlus,
   Bookmark,
@@ -28,6 +28,18 @@ import { RichText } from '../ui/RichText';
 import { SmartImage } from '../ui/SmartImage';
 import { Tilt3DCard } from '../ui/Tilt3DCard';
 
+function formatDeadlineCountdown(deadline: string, nowMs: number): { label: string; urgent: boolean } {
+  const parsed = Date.parse(deadline);
+  if (Number.isNaN(parsed)) return { label: `Due ${deadline}`, urgent: false };
+  const diffMs = parsed - nowMs;
+  if (diffMs <= 0) return { label: 'Live Submission Window', urgent: true };
+  const days = Math.floor(diffMs / 86_400_000);
+  const hours = Math.floor((diffMs % 86_400_000) / 3_600_000);
+  const mins = Math.floor((diffMs % 3_600_000) / 60_000);
+  if (days > 0) return { label: `${days}d ${hours}h left`, urgent: days <= 3 };
+  return { label: `${hours}h ${mins}m left`, urgent: true };
+}
+
 export const HackathonsView: React.FC = () => {
   const {
     hackathons,
@@ -50,7 +62,13 @@ export const HackathonsView: React.FC = () => {
     setActiveThreadId,
   } = useCampus();
 
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [viewMode, setViewMode] = useState<'teams' | 'discover' | 'ai_analyzer'>('teams');
+
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
   const [searchSkill, setSearchSkill] = useState('');
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [applyTargetId, setApplyTargetId] = useState<string | null>(null);
@@ -308,6 +326,7 @@ export const HackathonsView: React.FC = () => {
               const milestonePct =
                 team.milestones.length > 0 ? Math.round((submittedList.length / team.milestones.length) * 100) : 0;
               const slotsLeft = Math.max(0, team.maxMembers - team.memberIds.length);
+              const countdown = formatDeadlineCountdown(team.deadline, nowMs);
 
               return (
                 <Tilt3DCard key={team.id} intensity={3} className="glass-3d flex flex-col justify-between p-6">
@@ -316,6 +335,10 @@ export const HackathonsView: React.FC = () => {
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
+                            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+                            {slotsLeft > 0 ? 'RECRUITING' : 'ACTIVE'}
+                          </span>
                           <span className="rounded-full bg-fuchsia-500/20 px-2.5 py-0.5 text-[10px] font-bold text-fuchsia-300">
                             {team.hackathonName}
                           </span>
@@ -342,8 +365,8 @@ export const HackathonsView: React.FC = () => {
                         <span className="flex items-center justify-end gap-1 text-xs font-bold text-amber-300">
                           <Trophy className="h-3.5 w-3.5" /> {team.prizePool}
                         </span>
-                        <span className="flex items-center justify-end gap-1 text-[11px] font-semibold text-rose-300">
-                          <Clock className="h-3 w-3" /> Final Till: {team.deadline}
+                        <span className="flex items-center justify-end gap-1 font-mono text-[11px] font-semibold text-rose-300">
+                          <Clock className="h-3 w-3" /> {countdown.label} ({team.deadline})
                         </span>
                       </div>
                     </div>
@@ -403,12 +426,18 @@ export const HackathonsView: React.FC = () => {
                           </span>
                         ))}
                         {team.requiredSkills.map((sk) => (
-                          <span
+                          <button
                             key={sk}
-                            className="rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-0.5 text-[10px] font-semibold text-cyan-200"
+                            type="button"
+                            onClick={() => setSearchSkill((cur) => (cur === sk ? '' : sk))}
+                            className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold transition ${
+                              searchSkill.toLowerCase() === sk.toLowerCase()
+                                ? 'border-cyan-400 bg-cyan-500/25 text-white'
+                                : 'border-white/10 bg-white/[0.05] text-cyan-200 hover:border-cyan-400/50'
+                            }`}
                           >
                             {sk}
-                          </span>
+                          </button>
                         ))}
                       </div>
                       {team.requirementsChecklist && team.requirementsChecklist.length > 0 && (
@@ -801,8 +830,17 @@ export const HackathonsView: React.FC = () => {
 
       {/* Squad Member Profile Quick Preview Modal */}
       {profileModalUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
-          <div className="glass-3d w-full max-w-md space-y-4 rounded-3xl p-6">
+        <div
+          onClick={() => setProfileModalUser(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${profileModalUser.fullName} quick profile`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="glass-3d w-full max-w-md space-y-4 rounded-3xl p-6"
+          >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
                 <SmartImage

@@ -159,6 +159,7 @@ interface CampusContextValue {
   sendHubMessage: (hubId: string, channel: string, body: string) => void;
   voteHubPoll: (hubId: string, optionId: string) => void;
   toggleHubTask: (hubId: string, taskId: string) => void;
+  toggleBookmarkHubResource: (hubId: string, resourceId: string) => void;
   createLearningHub: (input: {
     name: string;
     category: string;
@@ -221,6 +222,7 @@ interface CampusContextValue {
     attachment?: DirectMessage['attachment'],
     needType?: DirectMessage['needType']
   ) => void;
+  retrySendMessage: (messageId: string) => void;
   reactToMessage: (messageId: string, emoji: string) => void;
   togglePinMessage: (messageId: string) => void;
   toggleMuteThread: (threadId: string) => void;
@@ -253,6 +255,11 @@ interface CampusContextValue {
   updateMyProfile: (updates: Partial<CampusUser>) => void;
   auditLogs: AuditLogEntry[];
   cloudStatus: { storage: string; cloudPersistent: boolean; blobSuspended: boolean };
+  serverHydrated: boolean;
+  serverSyncError: boolean;
+  retryServerSync: () => Promise<void>;
+  theme: 'dark' | 'light';
+  toggleTheme: () => void;
   syncAdminOverview: () => Promise<void>;
   toastMessage: string | null;
   showToast: (msg: string) => void;
@@ -393,6 +400,14 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     blobSuspended: boolean;
   }>({ storage: 'checking', cloudPersistent: true, blobSuspended: false });
   const [serverHydrated, setServerHydrated] = useState<boolean>(false);
+  const [serverSyncError, setServerSyncError] = useState<boolean>(false);
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      return localStorage.getItem('campusverse_theme') === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
   const localWriteLockUntilRef = useRef<number>(0);
   const lastServerVersionRef = useRef<number | null>(null);
   const skipNextCloudPushRef = useRef<boolean>(false);
@@ -674,6 +689,7 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     // Hydrate durable store so all phones share registered members, messages, stories & posts
     void fetchServerSync().then((sync) => {
       if (sync) {
+        setServerSyncError(false);
         if (typeof sync.version === 'number') lastServerVersionRef.current = sync.version;
         setCloudStatus({
           storage: sync.storage || 'local-json-file',
@@ -683,10 +699,47 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (!sync.unchanged) {
           applySharedSnapshot(sync.snapshot as Record<string, any> | null, sync.registeredMembers);
         }
+      } else {
+        setServerSyncError(true);
       }
       setServerHydrated(true);
     });
   }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('campusverse_theme', theme);
+      document.documentElement.setAttribute('data-theme', theme);
+      if (theme === 'light') document.documentElement.classList.remove('dark');
+      else document.documentElement.classList.add('dark');
+    } catch {
+      // Ignore storage access failure
+    }
+  }, [theme]);
+
+  const toggleTheme = () => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
+
+  const retryServerSync = async () => {
+    setServerSyncError(false);
+    const sync = await fetchServerSync();
+    if (sync) {
+      if (typeof sync.version === 'number') lastServerVersionRef.current = sync.version;
+      setCloudStatus({
+        storage: sync.storage || 'local-json-file',
+        cloudPersistent: sync.cloudPersistent !== false,
+        blobSuspended: Boolean(sync.blobSuspended),
+      });
+      if (!sync.unchanged) {
+        applySharedSnapshot(sync.snapshot as Record<string, any> | null, sync.registeredMembers);
+      }
+      showToast('Synced with CampusVerse server');
+    } else {
+      setServerSyncError(true);
+      showToast('Could not reach CampusVerse backend right now.');
+    }
+  };
 
   // Multi-mobile live cross-device sync (delta version check avoids zero-change re-renders!)
   useEffect(() => {
@@ -1337,6 +1390,21 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     );
   };
 
+  const toggleBookmarkHubResource = (hubId: string, resourceId: string) => {
+    setLearningHubs((prev) =>
+      prev.map((hub) =>
+        hub.id === hubId
+          ? {
+              ...hub,
+              resources: hub.resources.map((r) =>
+                r.id === resourceId ? { ...r, bookmarked: !r.bookmarked } : r
+              ),
+            }
+          : hub
+      )
+    );
+  };
+
   const createLearningHub: CampusContextValue['createLearningHub'] = (input) => {
     const newHub: LearningHub = {
       id: `hub-${Date.now()}`,
@@ -1627,13 +1695,37 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       body: body.trim() || `Shared ${attachment?.name}`,
       needType,
       attachment,
+      deliveryStatus: 'sending',
       createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
     setMessages((prev) => [...prev, msg]);
     setThreads((prev) =>
       prev.map((t) => (t.id === threadId ? { ...t, lastActivity: 'Just now', unreadCount: 0 } : t))
     );
-    void sendChatMessageApi(threadId, msg as unknown as Record<string, unknown>);
+    void sendChatMessageApi(threadId, { ...msg, deliveryStatus: 'sent' } as unknown as Record<string, unknown>).then(
+      (ok) => {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === msg.id ? { ...m, deliveryStatus: ok ? 'sent' : 'failed' } : m))
+        );
+      }
+    );
+  };
+
+  const retrySendMessage = (messageId: string) => {
+    const target = messages.find((m) => m.id === messageId);
+    if (!target) return;
+    setMessages((prev) =>
+      prev.map((m) => (m.id === messageId ? { ...m, deliveryStatus: 'sending' } : m))
+    );
+    void sendChatMessageApi(target.threadId, {
+      ...target,
+      deliveryStatus: 'sent',
+    } as unknown as Record<string, unknown>).then((ok) => {
+      setMessages((prev) =>
+        prev.map((m) => (m.id === messageId ? { ...m, deliveryStatus: ok ? 'sent' : 'failed' } : m))
+      );
+      if (ok) showToast('Message sent!');
+    });
   };
 
   const reactToMessage = (messageId: string, emoji: string) => {
@@ -2005,6 +2097,7 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         sendHubMessage,
         voteHubPoll,
         toggleHubTask,
+        toggleBookmarkHubResource,
         createLearningHub,
         odRequests,
         submitODRequest,
@@ -2035,6 +2128,7 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         activeThreadId,
         setActiveThreadId,
         sendMessage,
+        retrySendMessage,
         reactToMessage,
         togglePinMessage,
         toggleMuteThread,
@@ -2052,6 +2146,11 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         updateMyProfile,
         auditLogs,
         cloudStatus,
+        serverHydrated,
+        serverSyncError,
+        retryServerSync,
+        theme,
+        toggleTheme,
         syncAdminOverview,
         toastMessage,
         showToast,

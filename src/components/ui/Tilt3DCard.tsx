@@ -71,14 +71,14 @@ export const Tilt3DCard: React.FC<Tilt3DCardProps> = ({
   };
 
   return (
-    <div className="perspective-1200 h-full">
+    <div className="perspective-1200 flex flex-col">
       <div
         ref={cardRef}
         onClick={onClick}
         onMouseMove={handleMouseMove}
         onMouseLeave={handleMouseLeave}
         style={{ transform: 'rotateX(0deg) rotateY(0deg) translateZ(0px)' }}
-        className={`preserve-3d relative overflow-hidden rounded-3xl will-change-transform ${className}`}
+        className={`preserve-3d relative flex-1 overflow-hidden rounded-3xl will-change-transform ${className}`}
       >
         <div
           ref={glareRef}

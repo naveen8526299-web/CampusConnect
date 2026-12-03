@@ -1,17 +1,21 @@
 {
+  "id": "/feed",
   "name": "CampusVerse — Smart Campus & Student Network",
   "short_name": "CampusVerse",
-  "description": "Verified campus social feed, personal & group chats, learning hubs, hackathon tracker, and Coimbatore 50 km campus map.",
+  "description": "Verified campus social feed, personal & squad chats, learning hubs, hackathon tracker, and Coimbatore 50 km campus radar.",
   "start_url": "/feed",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#050711",
-  "theme_color": "#0b1020",
+  "background_color": "#070a14",
+  "theme_color": "#070a14",
   "orientation": "portrait-primary",
+  "categories": ["education", "social", "productivity"],
   "icons": [
     {
       "src": "/campusverse-icon.svg",
       "sizes": "any",
-      "type": "image/svg+xml"
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
     }
   ]
 }

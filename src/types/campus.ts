@@ -183,7 +183,7 @@ export interface LearningHub {
   accentGradient: string;
   memberIds: string[];
   channels: string[];
-  resources: { id: string; title: string; type: 'PDF' | 'Code' | 'Notes' | 'Link' }[];
+  resources: { id: string; title: string; type: 'PDF' | 'Code' | 'Notes' | 'Link'; bookmarked?: boolean }[];
   messages: HubMessage[];
   poll: HubPoll;
   tasks: HubTask[];
@@ -299,6 +299,7 @@ export interface DirectMessage {
   attachment?: { name: string; kind: 'code' | 'pdf' | 'image'; previewUrl?: string };
   reactions?: string[];
   pinned?: boolean;
+  deliveryStatus?: 'sending' | 'sent' | 'failed';
   createdAt: string;
 }
 

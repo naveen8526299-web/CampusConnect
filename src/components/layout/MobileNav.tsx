@@ -8,12 +8,15 @@ import {
   Film,
   Globe,
   Home,
+  Info,
   LayoutGrid,
   MessageCircle,
+  Moon,
   Plus,
   Rocket,
   Search,
   Sparkles,
+  Sun,
   User,
   X,
 } from 'lucide-react';
@@ -23,6 +26,7 @@ import { SmartImage } from '../ui/SmartImage';
 
 interface MobileNavProps {
   onOpenCommand?: () => void;
+  onOpenAbout?: () => void;
 }
 
 const ALL_MOBILE_ROUTES: {
@@ -44,12 +48,14 @@ const ALL_MOBILE_ROUTES: {
   { id: 'profile', label: 'Profile', desc: '3D Pass & Radar', icon: User },
 ];
 
-export const MobileNav: React.FC<MobileNavProps> = ({ onOpenCommand }) => {
+export const MobileNav: React.FC<MobileNavProps> = ({ onOpenCommand, onOpenAbout }) => {
   const {
     activeTab,
     setActiveTab,
     currentUser,
     threads,
+    theme,
+    toggleTheme,
     setIsCreateModalOpen,
     setIsAuthModalOpen,
     activeCollege,
@@ -85,7 +91,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({ onOpenCommand }) => {
 
   return (
     <>
-      <header className="sticky top-0 z-40 flex items-center justify-between border-b border-white/10 bg-[#060914]/92 px-4 py-2.5 backdrop-blur-xl lg:hidden">
+      <header className="cv-chrome sticky top-0 z-40 flex items-center justify-between border-b px-4 py-2.5 backdrop-blur-xl lg:hidden">
         <button
           type="button"
           onClick={() => setActiveTab('feed')}
@@ -102,7 +108,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({ onOpenCommand }) => {
           </div>
         </button>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           {onOpenCommand && (
             <button
               type="button"
@@ -113,6 +119,14 @@ export const MobileNav: React.FC<MobileNavProps> = ({ onOpenCommand }) => {
               <Search className="h-4 w-4" />
             </button>
           )}
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            className="rounded-xl border border-white/10 bg-white/[0.06] p-2 text-slate-200 hover:bg-white/15"
+          >
+            {theme === 'dark' ? <Sun className="h-4 w-4 text-amber-300" /> : <Moon className="h-4 w-4 text-indigo-500" />}
+          </button>
           <button
             type="button"
             onClick={() => setActiveTab('gemini_ai')}
@@ -139,7 +153,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({ onOpenCommand }) => {
       {/* Clean 5-Slot Mobile Dock */}
       <nav
         aria-label="Mobile bottom navigation"
-        className="fixed inset-x-3 bottom-3 z-40 flex items-center justify-around rounded-2xl border border-white/15 bg-[#0a0f1f]/95 px-2 py-1.5 shadow-2xl backdrop-blur-2xl lg:hidden"
+        className="cv-chrome fixed inset-x-3 bottom-3 z-40 flex items-center justify-around rounded-2xl border px-2 py-1.5 shadow-2xl backdrop-blur-2xl lg:hidden"
       >
         {primaryBottomItems.map((item) => {
           const Icon = item.icon;
@@ -270,6 +284,19 @@ export const MobileNav: React.FC<MobileNavProps> = ({ onOpenCommand }) => {
                   );
                 })}
               </div>
+              {onOpenAbout && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawerOpen(false);
+                    onOpenAbout();
+                  }}
+                  className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl border border-cyan-400/30 bg-cyan-500/10 py-2.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/20"
+                >
+                  <Info className="h-4 w-4" />
+                  About & Share CampusVerse (campusverse-five.vercel.app)
+                </button>
+              )}
             </motion.div>
           </motion.div>
         )}

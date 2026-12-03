@@ -93,6 +93,7 @@ export const ReelsView: React.FC = () => {
       <div className="relative flex items-center gap-4">
         <motion.div
           key={currentReel.id}
+          data-preserve-dark="true"
           initial={{ opacity: 0, rotateY: -8, scale: 0.96 }}
           animate={{ opacity: 1, rotateY: 0, scale: 1 }}
           transition={{ duration: 0.35 }}

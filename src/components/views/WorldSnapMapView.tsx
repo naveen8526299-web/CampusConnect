@@ -773,6 +773,8 @@ export const WorldSnapMapView: React.FC = () => {
   const [showPlaces, setShowPlaces] = useState(true);
   const [showStudents, setShowStudents] = useState(true);
   const [is3DRelief, setIs3DRelief] = useState(false);
+  const [radiusKm, setRadiusKm] = useState<number>(50);
+  const [hoveredPlaceId, setHoveredPlaceId] = useState<string | null>(null);
 
   const dragRef = useRef<{
     active: boolean;
@@ -812,6 +814,7 @@ export const WorldSnapMapView: React.FC = () => {
         bearing: getCompassBearing(proj.dxKm, proj.dyKm),
       };
     }).filter((place) => {
+      if (place.category !== 'anchor' && place.distanceKm > radiusKm) return false;
       if (categoryFilter === '5km' && place.distanceKm > 6) return false;
       if (categoryFilter === 'library' && place.category !== 'library' && place.category !== 'anchor') return false;
       if (categoryFilter === 'education' && place.category !== 'education' && place.category !== 'anchor') return false;
@@ -837,7 +840,7 @@ export const WorldSnapMapView: React.FC = () => {
       }
       return true;
     });
-  }, [categoryFilter, searchQuery]);
+  }, [categoryFilter, searchQuery, radiusKm]);
 
   const visibleStudents = useMemo(() => {
     return nearbyPresences
@@ -859,6 +862,7 @@ export const WorldSnapMapView: React.FC = () => {
       })
       .filter((item): item is NonNullable<typeof item> => Boolean(item))
       .filter((item) => {
+        if (item.user.id !== currentUser.id && item.distanceKm > radiusKm) return false;
         if (categoryFilter === 'friends' && !friendIds.includes(item.user.id) && item.user.id !== currentUser.id) {
           return false;
         }
@@ -875,7 +879,7 @@ export const WorldSnapMapView: React.FC = () => {
         }
         return true;
       });
-  }, [nearbyPresences, users, colleges, categoryFilter, searchQuery, friendIds, currentUser.id]);
+  }, [nearbyPresences, users, colleges, categoryFilter, searchQuery, friendIds, currentUser.id, radiusKm]);
 
   // Major Highways & Arterial Coimbatore City Roads
   const highwayPaths = useMemo(
@@ -1255,6 +1259,23 @@ export const WorldSnapMapView: React.FC = () => {
             >
               <Compass className="h-3 w-3" /> 3D Relief
             </button>
+
+            <div className="flex items-center gap-2 rounded-full border border-cyan-400/25 bg-cyan-500/10 px-3 py-1 text-[11px]">
+              <label htmlFor="radar-radius-slider" className="font-mono font-semibold text-cyan-200">
+                Radius: {radiusKm} km
+              </label>
+              <input
+                id="radar-radius-slider"
+                type="range"
+                min={5}
+                max={50}
+                step={5}
+                value={radiusKm}
+                onChange={(e) => setRadiusKm(Number(e.target.value))}
+                aria-label="Campus radar distance filter in kilometers"
+                className="h-1.5 w-20 cursor-pointer accent-cyan-400"
+              />
+            </div>
           </div>
         </div>
       </div>
@@ -1370,7 +1391,10 @@ export const WorldSnapMapView: React.FC = () => {
         )}
 
           {/* Interactive Coimbatore 50 km Radar & Map Stage */}
-          <div className="relative flex min-h-[430px] min-w-0 flex-1 items-center justify-center overflow-hidden rounded-3xl border border-white/15 bg-[#050814] shadow-2xl">
+          <div
+            data-preserve-dark="true"
+            className="relative flex min-h-[430px] min-w-0 flex-1 items-center justify-center overflow-hidden rounded-3xl border border-white/15 bg-[#050814] shadow-2xl"
+          >
           {/* Quick Sector Fly-To Presets */}
           <div className="absolute left-3 right-16 top-3 z-30 flex flex-wrap items-center gap-1.5">
             {COIMBATORE_PRESETS.map((preset) => (
@@ -1501,6 +1525,11 @@ export const WorldSnapMapView: React.FC = () => {
                     <stop offset="60%" stopColor="rgba(56, 189, 248, 0.14)" />
                     <stop offset="100%" stopColor="rgba(56, 189, 248, 0)" />
                   </radialGradient>
+                  <linearGradient id="radarSweepGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="rgba(34, 211, 238, 0.28)" />
+                    <stop offset="70%" stopColor="rgba(139, 92, 246, 0.08)" />
+                    <stop offset="100%" stopColor="rgba(34, 211, 238, 0)" />
+                  </linearGradient>
                 </defs>
 
                 <rect width={SVG_WIDTH} height={SVG_HEIGHT} fill="url(#cbeBg)" />
@@ -1695,6 +1724,38 @@ export const WorldSnapMapView: React.FC = () => {
                     );
                   })}
 
+                {/* Animated Campus Radar Sweep & Active Radius Fence */}
+                <g
+                  className="animate-radar-sweep"
+                  style={{ transformOrigin: `${CENTER_X}px ${CENTER_Y}px` }}
+                >
+                  <path
+                    d={`M ${CENTER_X} ${CENTER_Y} L ${CENTER_X + radiusKm * UNITS_PER_KM} ${CENTER_Y} A ${
+                      radiusKm * UNITS_PER_KM
+                    } ${radiusKm * UNITS_PER_KM} 0 0 1 ${
+                      CENTER_X + radiusKm * UNITS_PER_KM * Math.cos(Math.PI / 4)
+                    } ${CENTER_Y + radiusKm * UNITS_PER_KM * Math.sin(Math.PI / 4)} Z`}
+                    fill="url(#radarSweepGrad)"
+                  />
+                  <line
+                    x1={CENTER_X}
+                    y1={CENTER_Y}
+                    x2={CENTER_X + radiusKm * UNITS_PER_KM}
+                    y2={CENTER_Y}
+                    stroke="rgba(34, 211, 238, 0.55)"
+                    strokeWidth="1.5"
+                  />
+                </g>
+                <circle
+                  cx={CENTER_X}
+                  cy={CENTER_Y}
+                  r={radiusKm * UNITS_PER_KM}
+                  fill="none"
+                  stroke="rgba(34, 211, 238, 0.45)"
+                  strokeWidth="1.5"
+                  strokeDasharray="6 4"
+                />
+
                 {/* Rathinam Center Glow */}
                 <circle cx={CENTER_X} cy={CENTER_Y} r="44" fill="url(#rathinamGlow)" />
                 <circle
@@ -1739,9 +1800,15 @@ export const WorldSnapMapView: React.FC = () => {
                     );
                   }
 
+                  const isPulsingCampus = isAnchor || place.category === 'education';
+                  const isHovered = hoveredPlaceId === place.id;
+
                   return (
                     <button
                       key={place.id}
+                      type="button"
+                      onMouseEnter={() => setHoveredPlaceId(place.id)}
+                      onMouseLeave={() => setHoveredPlaceId(null)}
                       onClick={(e) => {
                         e.stopPropagation();
                         setSelectedPlaceId(place.id);
@@ -1762,10 +1829,21 @@ export const WorldSnapMapView: React.FC = () => {
                           : 'z-10 border border-white/15 bg-slate-950/85 text-[10px] font-semibold text-slate-200 hover:z-20 hover:border-fuchsia-400/60 hover:text-white'
                       }`}
                     >
+                      {isPulsingCampus && (
+                        <span
+                          aria-hidden="true"
+                          className="animate-beacon-ring pointer-events-none absolute -inset-1 rounded-full border border-cyan-400/65"
+                        />
+                      )}
                       {getPlaceBadgeIcon(place.category)}
                       <span>{place.shortLabel}</span>
                       {!isAnchor && (
                         <span className="text-[9px] font-bold text-cyan-300">{place.distanceKm.toFixed(0)}km</span>
+                      )}
+                      {isHovered && !isSelected && (
+                        <span className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 rounded-lg border border-cyan-400/35 bg-slate-950/95 px-2 py-0.5 text-[9px] text-cyan-200 shadow-lg">
+                          {place.routeHighway} • Tap for info
+                        </span>
                       )}
                     </button>
                   );

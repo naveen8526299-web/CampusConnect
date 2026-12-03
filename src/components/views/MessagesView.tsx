@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
+  AlertCircle,
   ArrowLeft,
   BadgeCheck,
   BellOff,
   BookOpen,
+  Check,
   Code2,
   FileText,
   Globe,
@@ -15,6 +18,7 @@ import {
   MonitorOff,
   Pin,
   Rocket,
+  RotateCcw,
   Search,
   Send,
   Sparkles,
@@ -45,6 +49,7 @@ export const MessagesView: React.FC = () => {
     activeThreadId,
     setActiveThreadId,
     sendMessage,
+    retrySendMessage,
     reactToMessage,
     togglePinMessage,
     toggleMuteThread,
@@ -584,91 +589,130 @@ export const MessagesView: React.FC = () => {
               </div>
             )}
 
-            {/* Message Feed */}
+            {/* Message Feed with Smooth Transitions, Typing Indicator & Delivery/Retry Status */}
             <div className="flex-1 space-y-3 overflow-y-auto p-5">
-              {threadMessages.map((msg) => {
-                const isMine = msg.senderId === currentUser.id;
-                const sender = users.find((u) => u.id === msg.senderId);
-                const needBadge = msg.needType && msg.needType !== 'general' ? NEED_STYLE[msg.needType] : null;
-                return (
-                  <div
-                    key={msg.id}
-                    className={`group flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
-                  >
-                    {!isMine && (
-                      <div className="mb-1 flex items-center gap-1.5">
-                        <SmartImage
-                          src={sender?.avatarUrl || ''}
-                          alt={sender?.fullName || 'Peer'}
-                          className="h-4 w-4 rounded-full object-cover"
-                        />
-                        <span className="text-[10px] font-semibold text-slate-400">
-                          {sender?.fullName} {sender?.department ? `• ${sender.department}` : ''}
-                        </span>
-                      </div>
-                    )}
-                    <div
-                      className={`max-w-[78%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
-                        isMine
-                          ? 'ig-btn-gradient text-white rounded-br-sm'
-                          : 'border border-white/10 bg-white/[0.06] text-slate-100 rounded-bl-sm'
-                      }`}
+              <AnimatePresence initial={false}>
+                {threadMessages.map((msg) => {
+                  const isMine = msg.senderId === currentUser.id;
+                  const sender = users.find((u) => u.id === msg.senderId);
+                  const needBadge = msg.needType && msg.needType !== 'general' ? NEED_STYLE[msg.needType] : null;
+                  return (
+                    <motion.div
+                      key={msg.id}
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.2 }}
+                      className={`group flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
                     >
-                      {needBadge && (
-                        <span className={`mb-1.5 inline-block rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${needBadge.badge}`}>
-                          {needBadge.label}
-                        </span>
-                      )}
-                      {msg.attachment?.kind === 'image' && msg.attachment.previewUrl && (
-                        <img
-                          src={msg.attachment.previewUrl}
-                          alt={msg.attachment.name}
-                          loading="lazy"
-                          className="mb-2 max-h-56 w-full rounded-xl object-cover"
-                        />
-                      )}
-                      <p>{msg.body}</p>
-                      {msg.attachment && (
-                        <div className="mt-2 flex items-center gap-2 rounded-xl bg-black/30 px-3 py-1.5 text-xs">
-                          {msg.attachment.kind === 'code' ? (
-                            <Code2 className="h-4 w-4 text-cyan-300" />
-                          ) : (
-                            <FileText className="h-4 w-4 text-amber-300" />
-                          )}
-                          <span>{msg.attachment.name}</span>
+                      {!isMine && (
+                        <div className="mb-1 flex items-center gap-1.5">
+                          <SmartImage
+                            src={sender?.avatarUrl || ''}
+                            alt={sender?.fullName || 'Peer'}
+                            className="h-4 w-4 rounded-full object-cover"
+                          />
+                          <span className="text-[10px] font-semibold text-slate-400">
+                            {sender?.fullName} {sender?.department ? `• ${sender.department}` : ''}
+                          </span>
                         </div>
                       )}
-                    </div>
-
-                    <div className="mt-1 flex items-center gap-2">
-                      <span className="text-[10px] text-slate-500">{msg.createdAt}</span>
-                      {msg.reactions && msg.reactions.length > 0 && (
-                        <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px]">
-                          {msg.reactions.join(' ')}
-                        </span>
-                      )}
-                      <div className="flex gap-1 opacity-75 sm:opacity-0 sm:group-hover:opacity-100">
-                        <button onClick={() => reactToMessage(msg.id, '🔥')} className="text-[11px] hover:scale-125">
-                          🔥
-                        </button>
-                        <button onClick={() => reactToMessage(msg.id, '❤️')} className="text-[11px] hover:scale-125">
-                          ❤️
-                        </button>
-                        <button onClick={() => reactToMessage(msg.id, '👍')} className="text-[11px] hover:scale-125">
-                          👍
-                        </button>
-                        <button
-                          onClick={() => togglePinMessage(msg.id)}
-                          className="text-[10px] text-slate-400 hover:text-amber-300"
-                          title="Pin message"
-                        >
-                          <Pin className="h-3 w-3" />
-                        </button>
+                      <div
+                        className={`max-w-[78%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
+                          isMine
+                            ? 'ig-btn-gradient text-white rounded-br-sm'
+                            : 'border border-white/10 bg-white/[0.06] text-slate-100 rounded-bl-sm'
+                        }`}
+                      >
+                        {needBadge && (
+                          <span className={`mb-1.5 inline-block rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${needBadge.badge}`}>
+                            {needBadge.label}
+                          </span>
+                        )}
+                        {msg.attachment?.kind === 'image' && msg.attachment.previewUrl && (
+                          <img
+                            src={msg.attachment.previewUrl}
+                            alt={msg.attachment.name}
+                            loading="lazy"
+                            className="mb-2 max-h-56 w-full rounded-xl object-cover"
+                          />
+                        )}
+                        <p>{msg.body}</p>
+                        {msg.attachment && (
+                          <div className="mt-2 flex items-center gap-2 rounded-xl bg-black/30 px-3 py-1.5 text-xs">
+                            {msg.attachment.kind === 'code' ? (
+                              <Code2 className="h-4 w-4 text-cyan-300" />
+                            ) : (
+                              <FileText className="h-4 w-4 text-amber-300" />
+                            )}
+                            <span>{msg.attachment.name}</span>
+                          </div>
+                        )}
                       </div>
-                    </div>
-                  </div>
-                );
-              })}
+
+                      <div className="mt-1 flex items-center gap-2">
+                        <span className="text-[10px] text-slate-500">{msg.createdAt}</span>
+                        {isMine && msg.deliveryStatus === 'sending' && (
+                          <span className="font-mono text-[10px] text-cyan-300">Sending...</span>
+                        )}
+                        {isMine && (!msg.deliveryStatus || msg.deliveryStatus === 'sent') && (
+                          <span className="inline-flex items-center gap-0.5 font-mono text-[10px] text-emerald-400">
+                            <Check className="h-2.5 w-2.5" /> Sent
+                          </span>
+                        )}
+                        {isMine && msg.deliveryStatus === 'failed' && (
+                          <button
+                            type="button"
+                            onClick={() => retrySendMessage(msg.id)}
+                            className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 px-2 py-0.5 text-[10px] font-semibold text-rose-300 hover:bg-rose-500/35"
+                          >
+                            <AlertCircle className="h-3 w-3" />
+                            Failed • Retry
+                            <RotateCcw className="h-2.5 w-2.5" />
+                          </button>
+                        )}
+                        {msg.reactions && msg.reactions.length > 0 && (
+                          <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px]">
+                            {msg.reactions.join(' ')}
+                          </span>
+                        )}
+                        <div className="flex gap-1 opacity-75 sm:opacity-0 sm:group-hover:opacity-100">
+                          <button onClick={() => reactToMessage(msg.id, '🔥')} className="text-[11px] hover:scale-125">
+                            🔥
+                          </button>
+                          <button onClick={() => reactToMessage(msg.id, '❤️')} className="text-[11px] hover:scale-125">
+                            ❤️
+                          </button>
+                          <button onClick={() => reactToMessage(msg.id, '👍')} className="text-[11px] hover:scale-125">
+                            👍
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => togglePinMessage(msg.id)}
+                            aria-label="Pin message"
+                            className="text-[10px] text-slate-400 hover:text-amber-300"
+                            title="Pin message"
+                          >
+                            <Pin className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </div>
+                    </motion.div>
+                  );
+                })}
+              </AnimatePresence>
+
+              {(suggesting || draft.trim().length > 0 || peer?.isOnline) && (
+                <div className="flex items-center gap-2 pt-1 text-[11px] text-slate-400">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-cyan-400" />
+                    {suggesting
+                      ? 'Gemini AI is composing a reply...'
+                      : draft.trim().length > 0
+                      ? 'Composing message...'
+                      : `${peer?.fullName || 'Squad members'} active in room`}
+                  </span>
+                </div>
+              )}
               <div ref={messagesEndRef} />
             </div>
 

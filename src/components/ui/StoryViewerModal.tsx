@@ -102,6 +102,7 @@ export const StoryViewerModal: React.FC = () => {
         className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 backdrop-blur-xl"
       >
         <div
+          data-preserve-dark="true"
           onClick={(e) => e.stopPropagation()}
           className="relative flex w-full max-w-md flex-col overflow-hidden rounded-3xl border border-white/15 bg-slate-950 shadow-2xl"
         >

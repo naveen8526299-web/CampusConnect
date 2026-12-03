@@ -6,14 +6,18 @@ import {
   CalendarCheck,
   Compass,
   Film,
+  Globe,
   Home,
+  Info,
   LogOut,
   MapPin,
   MessageCircle,
+  Moon,
   PlusSquare,
   Rocket,
   Search,
   Sparkles,
+  Sun,
   User,
 } from 'lucide-react';
 import { useCampus } from '../../context/CampusContext';
@@ -56,9 +60,10 @@ const NAV_GROUPS: NavGroup[] = [
 
 interface SidebarNavProps {
   onOpenCommand?: () => void;
+  onOpenAbout?: () => void;
 }
 
-export const SidebarNav: React.FC<SidebarNavProps> = ({ onOpenCommand }) => {
+export const SidebarNav: React.FC<SidebarNavProps> = ({ onOpenCommand, onOpenAbout }) => {
   const {
     activeTab,
     setActiveTab,
@@ -69,6 +74,8 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({ onOpenCommand }) => {
     threads,
     verifications,
     cloudStatus,
+    theme,
+    toggleTheme,
     setIsCreateModalOpen,
     setIsAuthModalOpen,
     signOut,
@@ -87,7 +94,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({ onOpenCommand }) => {
   return (
     <aside
       aria-label="Primary sidebar navigation"
-      className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col justify-between border-r border-white/10 bg-[#060914]/95 px-4 py-4 backdrop-blur-2xl lg:flex xl:w-72"
+      className="cv-chrome sticky top-0 hidden h-screen w-64 shrink-0 flex-col justify-between border-r px-4 py-4 backdrop-blur-2xl lg:flex xl:w-72"
     >
       <div className="overflow-y-auto no-scrollbar">
         {/* Brand Header */}
@@ -233,8 +240,30 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({ onOpenCommand }) => {
         </nav>
       </div>
 
-      {/* Bottom Profile & Security Auth Bar */}
-      <div className="mt-3 flex items-center gap-2 border-t border-white/10 pt-3">
+      {/* Bottom Theme, About & Security Auth Bar */}
+      <div className="mt-3 space-y-2 border-t border-white/10 pt-3">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-medium text-slate-300 transition hover:bg-white/10 hover:text-white"
+          >
+            {theme === 'dark' ? <Sun className="h-3.5 w-3.5 text-amber-300" /> : <Moon className="h-3.5 w-3.5 text-indigo-500" />}
+            {theme === 'dark' ? 'Light' : 'Dark'}
+          </button>
+          {onOpenAbout && (
+            <button
+              type="button"
+              onClick={onOpenAbout}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-medium text-slate-300 transition hover:bg-white/10 hover:text-white"
+            >
+              <Info className="h-3.5 w-3.5 text-cyan-400" />
+              About / Share
+            </button>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
         <button
           type="button"
           onClick={() => setIsAuthModalOpen(true)}
@@ -263,6 +292,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({ onOpenCommand }) => {
         >
           <LogOut className="h-4 w-4" />
         </button>
+        </div>
       </div>
     </aside>
   );

@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  AlertTriangle,
   BadgeCheck,
   Bell,
   Bookmark,
@@ -11,6 +12,7 @@ import {
   MessageCircle,
   Play,
   Plus,
+  RefreshCw,
   Reply,
   Rocket,
   Send,
@@ -25,6 +27,7 @@ import {
 import { useCampus } from '../../context/CampusContext';
 import { askGeminiAssistant } from '../../lib/api';
 import { CampusOrbit3D } from '../ui/CampusOrbit3D';
+import { AnimatedCounter, MagneticButton } from '../ui/MotionPrimitives';
 import { SmartImage } from '../ui/SmartImage';
 import { Tilt3DCard } from '../ui/Tilt3DCard';
 
@@ -40,6 +43,9 @@ export const FeedView: React.FC = () => {
     connectedUserIds,
     friendIds,
     nearbyPresences,
+    serverHydrated,
+    serverSyncError,
+    retryServerSync,
     toggleConnectUser,
     toggleLikePost,
     toggleSavePost,
@@ -59,6 +65,8 @@ export const FeedView: React.FC = () => {
   const [feedFilter, setFeedFilter] = useState<'all' | 'campus' | 'projects' | 'reels'>('all');
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [showHeroBanner, setShowHeroBanner] = useState(true);
+  const [visibleLimit, setVisibleLimit] = useState<number>(3);
+  const loadMoreRef = useRef<HTMLDivElement>(null);
   const [commentInputs, setCommentInputs] = useState<Record<string, string>>({});
   const [replyTargets, setReplyTargets] = useState<Record<string, string | undefined>>({});
   const [expandedComments, setExpandedComments] = useState<Record<string, boolean>>({});
@@ -88,6 +96,28 @@ export const FeedView: React.FC = () => {
       }),
     [posts, blockedUserIds, activeCollege.id, feedFilter, selectedTag]
   );
+
+  useEffect(() => {
+    setVisibleLimit(3);
+  }, [feedFilter, selectedTag, activeCollege.id]);
+
+  const displayedPosts = visiblePosts.slice(0, visibleLimit);
+  const hasMorePosts = visibleLimit < visiblePosts.length;
+
+  useEffect(() => {
+    const sentinel = loadMoreRef.current;
+    if (!sentinel || !hasMorePosts || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisibleLimit((prev) => prev + 3);
+        }
+      },
+      { rootMargin: '140px' }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasMorePosts]);
 
   const suggestedPeers = users.filter((u) => u.id !== currentUser.id).slice(0, 4);
 
@@ -135,14 +165,14 @@ export const FeedView: React.FC = () => {
                   Explore live student builds, find hackathon teammates, drop 24-hour stories, and check opted-in study spots on the 50 km Rathinam campus radar.
                 </p>
                 <div className="flex flex-wrap gap-2 pt-1">
-                  <button
+                  <MagneticButton
                     type="button"
                     onClick={() => setIsCreateModalOpen(true)}
                     className="ig-btn-gradient inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-white"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Share Update
-                  </button>
+                  </MagneticButton>
                   <button
                     type="button"
                     onClick={() => setActiveTab('world_map')}
@@ -317,9 +347,43 @@ export const FeedView: React.FC = () => {
           </div>
         </div>
 
-        {/* Feed Posts */}
+        {/* Sync Error Retry State */}
+        {serverSyncError && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+            <span className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 text-amber-300" />
+              Unable to reach CampusVerse cloud sync. Showing cached campus feed.
+            </span>
+            <button
+              type="button"
+              onClick={() => void retryServerSync()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/20 px-3 py-1 font-semibold text-amber-100 hover:bg-amber-500/30"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Retry Sync
+            </button>
+          </div>
+        )}
+
+        {/* Feed Posts with Skeleton Loading, Animated Entrance & Infinite Scroll */}
         <div className="space-y-6">
-          {visiblePosts.length === 0 ? (
+          {!serverHydrated ? (
+            <div className="space-y-5" aria-label="Loading campus feed posts">
+              {[0, 1].map((idx) => (
+                <div key={idx} className="glass-3d space-y-4 rounded-3xl p-5">
+                  <div className="flex items-center gap-3">
+                    <div className="skeleton-shimmer h-10 w-10 rounded-full" />
+                    <div className="space-y-1.5">
+                      <div className="skeleton-shimmer h-3.5 w-36 rounded-lg" />
+                      <div className="skeleton-shimmer h-2.5 w-24 rounded-lg" />
+                    </div>
+                  </div>
+                  <div className="skeleton-shimmer h-56 w-full rounded-2xl" />
+                  <div className="skeleton-shimmer h-3 w-4/5 rounded-lg" />
+                </div>
+              ))}
+            </div>
+          ) : visiblePosts.length === 0 ? (
             <div className="glass-3d space-y-3 rounded-3xl p-10 text-center">
               <Sparkles className="mx-auto h-9 w-9 text-cyan-400" />
               <h3 className="font-display text-lg font-bold text-white">No posts match this filter yet</h3>
@@ -347,7 +411,8 @@ export const FeedView: React.FC = () => {
               </div>
             </div>
           ) : (
-            visiblePosts.map((post) => {
+            visiblePosts.length > 0 &&
+            displayedPosts.map((post) => {
             const author = users.find((u) => u.id === post.authorId);
             const college = colleges.find((c) => c.id === post.collegeId);
             if (!author) return null;
@@ -356,7 +421,14 @@ export const FeedView: React.FC = () => {
             const showComments = Boolean(expandedComments[post.id]);
 
             return (
-              <Tilt3DCard key={post.id} intensity={3.5} className="glass-3d p-0">
+              <motion.article
+                key={post.id}
+                initial={{ opacity: 0, y: 14 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.1 }}
+                transition={{ duration: 0.28 }}
+              >
+              <Tilt3DCard intensity={3.5} className="glass-3d p-0">
                 {/* Post Header */}
                 <div className="flex items-center justify-between px-5 py-4">
                   <div className="flex items-center gap-3">
@@ -425,6 +497,7 @@ export const FeedView: React.FC = () => {
 
                 {/* Visual Media Stage with Double-Tap Heart */}
                 <div
+                  data-preserve-dark="true"
                   onDoubleClick={() => handleDoubleTap(post.id)}
                   className="relative aspect-[16/10] w-full cursor-pointer overflow-hidden bg-slate-900"
                 >
@@ -679,8 +752,21 @@ export const FeedView: React.FC = () => {
                   )}
                 </div>
               </Tilt3DCard>
+              </motion.article>
             );
           })
+          )}
+
+          {hasMorePosts && (
+            <div ref={loadMoreRef} className="flex flex-col items-center gap-2 py-2">
+              <button
+                type="button"
+                onClick={() => setVisibleLimit((prev) => prev + 4)}
+                className="rounded-full border border-cyan-400/30 bg-cyan-500/10 px-5 py-2 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-500/20"
+              >
+                Load More Drops ({visiblePosts.length - displayedPosts.length} remaining)
+              </button>
+            </div>
           )}
         </div>
       </div>
@@ -720,24 +806,32 @@ export const FeedView: React.FC = () => {
 
           <div className="mt-4 grid grid-cols-4 gap-2 rounded-2xl bg-white/[0.04] p-2.5 text-center">
             <div>
-              <p className="text-sm font-bold text-white">{currentUser.followersCount}</p>
+              <p className="text-sm font-bold text-white">
+                <AnimatedCounter value={currentUser.followersCount} />
+              </p>
               <p className="text-[10px] text-slate-400">Followers</p>
             </div>
             <button onClick={() => setActiveTab('profile')} className="rounded-lg hover:bg-white/5">
-              <p className="text-sm font-bold text-cyan-300">{connectedUserIds.length}</p>
+              <p className="text-sm font-bold text-cyan-300">
+                <AnimatedCounter value={connectedUserIds.length} />
+              </p>
               <p className="text-[10px] text-slate-400">Connections</p>
             </button>
             <button onClick={() => setActiveTab('profile')} className="rounded-lg hover:bg-white/5">
-              <p className="text-sm font-bold text-fuchsia-300">{friendIds.length}</p>
+              <p className="text-sm font-bold text-fuchsia-300">
+                <AnimatedCounter value={friendIds.length} />
+              </p>
               <p className="text-[10px] text-slate-400">Friends</p>
             </button>
             <button onClick={() => setActiveTab('profile')} className="rounded-lg hover:bg-white/5">
               <p className="text-sm font-bold text-emerald-300">
-                {
-                  nearbyPresences.filter(
-                    (p) => p.userId !== currentUser.id && p.collegeId === currentUser.collegeId
-                  ).length
-                }
+                <AnimatedCounter
+                  value={
+                    nearbyPresences.filter(
+                      (p) => p.userId !== currentUser.id && p.collegeId === currentUser.collegeId
+                    ).length
+                  }
+                />
               </p>
               <p className="text-[10px] text-slate-400">Near You</p>
             </button>
