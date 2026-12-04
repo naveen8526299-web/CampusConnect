@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
 import {
   AlertTriangle,
   Check,
@@ -121,9 +120,7 @@ export const ResetPasswordPage: React.FC = () => {
 
   return (
     <div className="mx-auto flex max-w-lg flex-col justify-center py-6 sm:py-10">
-      <motion.section
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
+      <section
         aria-labelledby="reset-heading"
         className="glass-3d space-y-5 rounded-3xl border border-cyan-400/20 p-6 sm:p-8"
       >
@@ -132,9 +129,9 @@ export const ResetPasswordPage: React.FC = () => {
             <Lock className="h-3 w-3" />
             Set New Password
           </span>
-          <h2 id="reset-heading" className="font-display text-2xl font-bold text-white">
+          <h1 id="reset-heading" className="font-display text-2xl font-bold text-white">
             Reset your password
-          </h2>
+          </h1>
         </div>
 
         {tokenState === 'validating' && (
@@ -327,7 +324,7 @@ export const ResetPasswordPage: React.FC = () => {
             Back to Sign In
           </Link>
         </div>
-      </motion.section>
+      </section>
     </div>
   );
 };

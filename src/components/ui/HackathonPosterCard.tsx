@@ -54,6 +54,7 @@ export const HackathonPosterCard: React.FC = () => {
     drawCampaignWinner,
     toggleJoinCampaignHub,
     sendCampaignConnectRequest,
+    withdrawCampaignConnectRequest,
     setActiveTab,
     showToast,
   } = useCampus();
@@ -81,11 +82,11 @@ export const HackathonPosterCard: React.FC = () => {
     currentUser.id === hackathonCampaign.hostUserId ? 'usr-maya' : hackathonCampaign.hostUserId;
   const connectTargetName =
     currentUser.id === hackathonCampaign.hostUserId ? 'Maya Deshmukh' : hackathonCampaign.hostName;
-  const hasConnectRequest =
-    connectedUserIds.includes(connectTargetId) ||
-    hackathonCampaign.connectRequests.some(
-      (r) => r.fromUserId === currentUser.id && r.targetUserId === connectTargetId
-    );
+  const isTargetConnected = connectedUserIds.includes(connectTargetId);
+  const pendingConnectRequest = hackathonCampaign.connectRequests.find(
+    (r) => r.fromUserId === currentUser.id && r.targetUserId === connectTargetId && r.status === 'pending'
+  );
+  const hasConnectRequest = Boolean(pendingConnectRequest);
 
   const joinUrl =
     typeof window !== 'undefined'
@@ -127,12 +128,12 @@ export const HackathonPosterCard: React.FC = () => {
         role="status"
         className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/40 bg-gradient-to-r from-amber-500/20 via-rose-500/10 to-cyan-500/15 px-3.5 py-2.5 text-xs"
       >
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-start gap-2 sm:items-center">
           <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-400 px-2 py-0.5 font-mono text-[10px] font-extrabold uppercase tracking-wider text-slate-950">
             <AlertTriangle className="h-3 w-3" />
             Hackathon alert
           </span>
-          <p className="truncate font-semibold text-amber-100">{hackathonCampaign.alertBanner}</p>
+          <p className="font-semibold leading-snug text-amber-100">{hackathonCampaign.alertBanner}</p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] font-bold text-cyan-200">
           <Clock className="h-3.5 w-3.5 text-cyan-300" />
@@ -161,9 +162,9 @@ export const HackathonPosterCard: React.FC = () => {
               </span>
             </div>
 
-            <h3 className="font-display text-xl font-extrabold leading-tight text-white sm:text-2xl">
+            <h2 className="font-display text-xl font-extrabold leading-tight text-white sm:text-2xl">
               Build. Team up. <span className="ig-gradient-text">Win the prize.</span>
-            </h3>
+            </h2>
             <p className="text-xs leading-relaxed text-slate-300">
               48 hours, Coimbatore campuses, one stage ({hackathonCampaign.title}). Form a squad, ship a project, like once as a verified student for the server prize draw, and connect with {connectTargetName}.
             </p>
@@ -222,24 +223,38 @@ export const HackathonPosterCard: React.FC = () => {
 
             <button
               type="button"
-              onClick={() =>
-                void sendCampaignConnectRequest(
-                  connectTargetId,
-                  `Hi ${connectTargetName.split(' ')[0]}, excited to build together at ${hackathonCampaign.title}!`
-                )
-              }
+              onClick={() => {
+                if (isTargetConnected) {
+                  setActiveTab('hackathon');
+                } else if (hasConnectRequest) {
+                  void withdrawCampaignConnectRequest(connectTargetId);
+                } else {
+                  void sendCampaignConnectRequest(
+                    connectTargetId,
+                    `Hi ${connectTargetName.split(' ')[0]}, excited to build together at ${hackathonCampaign.title}!`
+                  );
+                }
+              }}
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
-                hasConnectRequest
-                  ? 'border-cyan-400/40 bg-cyan-500/15 text-cyan-200'
+                isTargetConnected
+                  ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                  : hasConnectRequest
+                  ? 'border-cyan-400/40 bg-cyan-500/15 text-cyan-200 hover:bg-rose-500/15 hover:text-rose-200'
                   : 'border-white/15 bg-white/[0.06] text-slate-200 hover:bg-white/15'
               }`}
             >
-              {hasConnectRequest ? (
+              {isTargetConnected || hasConnectRequest ? (
                 <UserCheck className="h-3.5 w-3.5 text-cyan-300" />
               ) : (
                 <UserPlus className="h-3.5 w-3.5 text-fuchsia-300" />
               )}
-              <span>{hasConnectRequest ? 'Requested' : `Connect ${connectTargetName.split(' ')[0]}`}</span>
+              <span>
+                {isTargetConnected
+                  ? `Connected • ${connectTargetName.split(' ')[0]}`
+                  : hasConnectRequest
+                  ? 'Requested • Withdraw'
+                  : `Connect ${connectTargetName.split(' ')[0]}`}
+              </span>
             </button>
 
             <button

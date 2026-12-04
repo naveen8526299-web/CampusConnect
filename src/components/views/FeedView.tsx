@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
   BadgeCheck,
@@ -43,11 +42,13 @@ export const FeedView: React.FC = () => {
     activeCollege,
     connectedUserIds,
     friendIds,
+    hackathonCampaign,
     nearbyPresences,
     serverHydrated,
     serverSyncError,
     retryServerSync,
     toggleConnectUser,
+    withdrawCampaignConnectRequest,
     toggleLikePost,
     toggleSavePost,
     reportPost,
@@ -159,9 +160,9 @@ export const FeedView: React.FC = () => {
                   <Compass className="h-3.5 w-3.5" />
                   {activeCollege.shortName} • {colleges.length} Campuses Synced
                 </div>
-                <h2 className="font-display text-2xl font-bold leading-tight text-white sm:text-[26px]">
-                  Build, Verify & Ship Together Across <span className="ig-gradient-text">Coimbatore Campuses</span>
-                </h2>
+                <h1 className="font-display text-2xl font-bold leading-tight text-white sm:text-[26px]">
+                  Build, Verify &amp; Ship Together Across <span className="ig-gradient-text">Coimbatore Campuses</span>
+                </h1>
                 <p className="text-xs leading-relaxed text-slate-300 sm:text-[13px]">
                   Explore live student builds, find hackathon teammates, drop 24-hour stories, and check opted-in study spots on the 50 km Rathinam campus radar.
                 </p>
@@ -209,17 +210,22 @@ export const FeedView: React.FC = () => {
           <div className="no-scrollbar flex items-center gap-4 overflow-x-auto pb-1">
             {/* Add Your Story */}
             <button
+              type="button"
               onClick={() => setIsCreateModalOpen(true)}
+              aria-label="Your Story — create or add 24h campus story"
               className="group flex shrink-0 flex-col items-center gap-1.5"
             >
               <div className="relative flex h-16 w-16 items-center justify-center rounded-full border-2 border-dashed border-fuchsia-400/60 bg-slate-900/80 transition group-hover:scale-105 group-hover:border-fuchsia-400">
                 <SmartImage
                   src={currentUser.avatarUrl}
                   alt={currentUser.fullName}
+                  width={56}
+                  height={56}
+                  eager
                   className="h-14 w-14 rounded-full object-cover opacity-75"
                 />
                 <span className="ig-btn-gradient absolute -bottom-0.5 -right-0.5 flex h-6 w-6 items-center justify-center rounded-full ring-2 ring-[#070a14]">
-                  <Plus className="h-3.5 w-3.5 text-white" />
+                  <Plus className="h-3.5 w-3.5 text-white" aria-hidden="true" />
                 </span>
               </div>
               <span className="max-w-[68px] truncate text-[11px] font-medium text-slate-300">
@@ -227,13 +233,16 @@ export const FeedView: React.FC = () => {
               </span>
             </button>
 
-            {stories.map((story) => {
+            {stories
+              .filter((st) => st.authorId !== currentUser.id)
+              .map((story) => {
               const author = users.find((u) => u.id === story.authorId);
               const col = colleges.find((c) => c.id === story.collegeId);
               if (!author) return null;
               return (
                 <button
                   key={story.id}
+                  type="button"
                   onClick={() => setViewingStoryId(story.id)}
                   className="group flex shrink-0 flex-col items-center gap-1.5"
                 >
@@ -246,6 +255,9 @@ export const FeedView: React.FC = () => {
                       <SmartImage
                         src={author.avatarUrl}
                         alt={author.fullName}
+                        width={56}
+                        height={56}
+                        eager
                         className="h-14 w-14 rounded-full object-cover"
                       />
                     </div>
@@ -326,7 +338,12 @@ export const FeedView: React.FC = () => {
               <div className="glass-3d absolute left-0 top-10 z-40 w-[min(20rem,calc(100vw-2rem))] space-y-2 rounded-2xl p-3.5 shadow-2xl sm:left-auto sm:right-0">
                 <div className="flex items-center justify-between border-b border-white/10 pb-2">
                   <span className="text-xs font-bold text-white">Recent Campus Activity</span>
-                  <button onClick={() => setNotifOpen(false)} className="text-slate-400 hover:text-white">
+                  <button
+                    type="button"
+                    aria-label="Close recent campus activity"
+                    onClick={() => setNotifOpen(false)}
+                    className="rounded-lg p-1 text-slate-400 hover:text-white"
+                  >
                     <X className="h-4 w-4" />
                   </button>
                 </div>
@@ -371,7 +388,7 @@ export const FeedView: React.FC = () => {
 
         {/* Feed Posts with Skeleton Loading, Animated Entrance & Infinite Scroll */}
         <div className="space-y-6">
-          {!serverHydrated ? (
+          {!serverHydrated && posts.length === 0 ? (
             <div className="space-y-5" aria-label="Loading campus feed posts">
               {[0, 1].map((idx) => (
                 <div key={idx} className="glass-3d space-y-4 rounded-3xl p-5">
@@ -390,7 +407,7 @@ export const FeedView: React.FC = () => {
           ) : visiblePosts.length === 0 ? (
             <div className="glass-3d space-y-3 rounded-3xl p-10 text-center">
               <Sparkles className="mx-auto h-9 w-9 text-cyan-400" />
-              <h3 className="font-display text-lg font-bold text-white">No posts match this filter yet</h3>
+              <h2 className="font-display text-lg font-bold text-white">No posts match this filter yet</h2>
               <p className="mx-auto max-w-md text-xs text-slate-400">
                 Reset the feed filter or be the first student from {activeCollege.shortName} to drop a build update or campus story.
               </p>
@@ -425,13 +442,7 @@ export const FeedView: React.FC = () => {
             const showComments = Boolean(expandedComments[post.id]);
 
             return (
-              <motion.article
-                key={post.id}
-                initial={{ opacity: 0, y: 14 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.1 }}
-                transition={{ duration: 0.28 }}
-              >
+              <article key={post.id} className="cv-page-enter">
               <Tilt3DCard intensity={3.5} className="glass-3d p-0">
                 {/* Post Header */}
                 <div className="flex items-center justify-between px-5 py-4">
@@ -486,15 +497,17 @@ export const FeedView: React.FC = () => {
                       </button>
                     )}
                     <button
+                      type="button"
                       onClick={() => reportPost(post.id)}
+                      aria-label={post.reported ? 'Reported for moderation' : 'Report content for moderation'}
                       title="Report content for moderation"
-                      className={`rounded-full p-1.5 transition ${
+                      className={`min-h-[36px] min-w-[36px] rounded-full p-2 transition ${
                         post.reported
                           ? 'bg-rose-500/20 text-rose-400'
-                          : 'text-slate-500 hover:bg-white/10 hover:text-slate-300'
+                          : 'text-slate-400 hover:bg-white/10 hover:text-slate-200'
                       }`}
                     >
-                      <Flag className="h-4 w-4" />
+                      <Flag className="h-4 w-4" aria-hidden="true" />
                     </button>
                   </div>
                 </div>
@@ -528,24 +541,17 @@ export const FeedView: React.FC = () => {
 
                   {post.projectTitle && (
                     <div className="absolute bottom-4 left-4 right-4">
-                      <h3 className="font-display text-lg font-bold text-white drop-shadow">
+                      <h2 className="font-display text-lg font-bold text-white drop-shadow">
                         {post.projectTitle}
-                      </h3>
+                      </h2>
                     </div>
                   )}
 
-                  <AnimatePresence>
-                    {burstPostId === post.id && (
-                      <motion.div
-                        initial={{ scale: 0.4, opacity: 0 }}
-                        animate={{ scale: 1.25, opacity: 1 }}
-                        exit={{ scale: 1.6, opacity: 0 }}
-                        className="pointer-events-none absolute inset-0 flex items-center justify-center"
-                      >
-                        <Heart className="h-24 w-24 fill-pink-500 text-pink-500 drop-shadow-[0_0_25px_rgba(236,72,153,0.9)]" />
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
+                  {burstPostId === post.id && (
+                    <div className="pointer-events-none absolute inset-0 flex scale-110 items-center justify-center transition-transform duration-200">
+                      <Heart className="h-24 w-24 fill-pink-500 text-pink-500 drop-shadow-[0_0_25px_rgba(236,72,153,0.9)]" />
+                    </div>
+                  )}
                 </div>
 
                 {/* Actions & Caption */}
@@ -553,10 +559,13 @@ export const FeedView: React.FC = () => {
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-4">
                       <button
+                        type="button"
                         onClick={() => toggleLikePost(post.id)}
+                        aria-label={`${post.likes} ${post.likes === 1 ? 'like' : 'likes'} — ${post.likedByMe ? 'unlike' : 'like'} post`}
                         className="flex items-center gap-1.5 text-sm font-semibold text-slate-200 transition hover:scale-105"
                       >
                         <Heart
+                          aria-hidden="true"
                           className={`h-5 w-5 transition ${
                             post.likedByMe ? 'fill-pink-500 text-pink-500' : 'text-slate-300 hover:text-pink-400'
                           }`}
@@ -565,54 +574,67 @@ export const FeedView: React.FC = () => {
                       </button>
 
                       <button
+                        type="button"
                         onClick={() =>
                           setExpandedComments((prev) => ({ ...prev, [post.id]: !prev[post.id] }))
                         }
+                        aria-label={`${post.comments.length} ${post.comments.length === 1 ? 'comment' : 'comments'} — toggle comments`}
+                        aria-expanded={showComments}
                         className="flex items-center gap-1.5 text-sm font-semibold text-slate-200 hover:text-cyan-300"
                       >
-                        <MessageCircle className="h-5 w-5" />
+                        <MessageCircle className="h-5 w-5" aria-hidden="true" />
                         <span>{post.comments.length}</span>
                       </button>
 
                       {!isOwn && (
                         <button
+                          type="button"
                           onClick={() => openDirectChatWithUser(author.id)}
+                          aria-label={`Direct message ${author.fullName}`}
                           className="flex items-center gap-1.5 text-sm font-medium text-slate-300 hover:text-fuchsia-300"
                           title="Direct Message"
                         >
-                          <Send className="h-4 w-4" />
+                          <Send className="h-4 w-4" aria-hidden="true" />
                           <span className="hidden text-xs sm:inline">Message</span>
                         </button>
                       )}
 
                       <button
+                        type="button"
                         onClick={() => {
                           const shareUrl = `${window.location.origin}/feed#${post.id}`;
                           void navigator.clipboard?.writeText(shareUrl);
                           showToast('Post link copied to share!');
                         }}
-                        className="text-slate-300 hover:text-cyan-300"
+                        aria-label="Share post link"
+                        className="rounded-lg p-1.5 text-slate-300 hover:text-cyan-300"
                         title="Share Post"
                       >
-                        <Share2 className="h-4 w-4" />
+                        <Share2 className="h-4 w-4" aria-hidden="true" />
                       </button>
 
                       {isOwn && (
                         <button
+                          type="button"
                           onClick={() => deletePost(post.id)}
-                          className="text-slate-400 hover:text-rose-400"
+                          aria-label="Delete your post"
+                          className="rounded-lg p-1.5 text-slate-400 hover:text-rose-400"
                           title="Delete your post"
                         >
-                          <Trash2 className="h-4 w-4" />
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
                         </button>
                       )}
                     </div>
 
                     <button
+                      type="button"
                       onClick={() => toggleSavePost(post.id)}
-                      className="text-slate-300 transition hover:scale-110 hover:text-amber-300"
+                      aria-label={post.savedByMe ? 'Remove bookmark' : 'Bookmark post'}
+                      aria-pressed={post.savedByMe}
+                      className="rounded-lg p-1.5 text-slate-300 transition hover:scale-110 hover:text-amber-300"
                     >
                       <Bookmark
+                        aria-hidden="true"
                         className={`h-5 w-5 ${post.savedByMe ? 'fill-amber-400 text-amber-400' : ''}`}
                       />
                     </button>
@@ -683,6 +705,7 @@ export const FeedView: React.FC = () => {
                             Replying to @{replyTargets[post.id]}
                             <button
                               type="button"
+                              aria-label="Cancel reply target"
                               onClick={() =>
                                 setReplyTargets((prev) => ({ ...prev, [post.id]: undefined }))
                               }
@@ -756,7 +779,7 @@ export const FeedView: React.FC = () => {
                   )}
                 </div>
               </Tilt3DCard>
-              </motion.article>
+              </article>
             );
           })
           )}
@@ -789,9 +812,9 @@ export const FeedView: React.FC = () => {
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
-                <h3 className="truncate font-display text-base font-bold text-white">
+                <h2 className="truncate font-display text-base font-bold text-white">
                   {currentUser.fullName}
-                </h3>
+                </h2>
                 <BadgeCheck className="h-4 w-4 text-cyan-400" />
               </div>
               <p className="text-xs text-slate-400">
@@ -845,7 +868,7 @@ export const FeedView: React.FC = () => {
         {/* Suggested People Across Campuses */}
         <div className="glass-3d-subtle rounded-3xl p-5">
           <div className="mb-3 flex items-center justify-between">
-            <h3 className="font-display text-sm font-bold text-white">Connect Across Campuses</h3>
+            <h2 className="font-display text-sm font-bold text-white">Connect Across Campuses</h2>
             <button
               onClick={() => setActiveTab('explore')}
               className="text-xs font-semibold text-cyan-400 hover:underline"
@@ -857,6 +880,11 @@ export const FeedView: React.FC = () => {
             {suggestedPeers.map((peer) => {
               const col = colleges.find((c) => c.id === peer.collegeId);
               const isConnected = connectedUserIds.includes(peer.id);
+              const isPendingConnect = Boolean(
+                hackathonCampaign.connectRequests?.some(
+                  (r) => r.fromUserId === currentUser.id && r.targetUserId === peer.id && r.status === 'pending'
+                )
+              );
               return (
                 <div key={peer.id} className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2.5">
@@ -873,14 +901,21 @@ export const FeedView: React.FC = () => {
                     </div>
                   </div>
                   <button
-                    onClick={() => toggleConnectUser(peer.id)}
+                    type="button"
+                    onClick={() =>
+                      isPendingConnect
+                        ? void withdrawCampaignConnectRequest(peer.id)
+                        : toggleConnectUser(peer.id)
+                    }
                     className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-semibold transition ${
                       isConnected
                         ? 'bg-white/10 text-slate-300'
-                        : 'bg-fuchsia-500/20 text-fuchsia-300 hover:bg-fuchsia-500/35'
+                        : isPendingConnect
+                          ? 'border border-amber-400/35 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                          : 'bg-fuchsia-500/20 text-fuchsia-300 hover:bg-fuchsia-500/35'
                     }`}
                   >
-                    {isConnected ? 'Connected' : 'Follow'}
+                    {isConnected ? 'Connected' : isPendingConnect ? 'Requested' : 'Follow'}
                   </button>
                 </div>
               );
@@ -891,42 +926,48 @@ export const FeedView: React.FC = () => {
         {/* World Snap Map Pulse Card */}
         <Tilt3DCard
           intensity={5}
-          onClick={() => setActiveTab('world_map')}
-          className="glass-3d cursor-pointer p-5"
+          className="glass-3d p-0"
         >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <MapPin className="h-5 w-5 text-cyan-400" />
-              <h3 className="font-display text-sm font-bold text-white">World Snap Map</h3>
+          <button
+            type="button"
+            onClick={() => setActiveTab('world_map')}
+            className="w-full p-5 text-left"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <MapPin className="h-5 w-5 text-cyan-400" aria-hidden="true" />
+                <h2 className="font-display text-sm font-bold text-white">World Snap Map</h2>
+              </div>
+              <span className="rounded-full bg-cyan-500/20 px-2.5 py-0.5 text-xs font-bold text-cyan-300">
+                {nearbyPresences.filter((p) => p.visibilityScope !== 'ghost').length} Live
+              </span>
             </div>
-            <span className="rounded-full bg-cyan-500/20 px-2.5 py-0.5 text-xs font-bold text-cyan-300">
-              {nearbyPresences.filter((p) => p.visibilityScope !== 'ghost').length} Live
-            </span>
-          </div>
-          <p className="mt-2 text-xs text-slate-400">
-            See opted-in classmates near your campus & friends across verified colleges.
-          </p>
+            <p className="mt-2 text-xs text-slate-300">
+              See opted-in classmates near your campus &amp; friends across verified colleges.
+            </p>
+          </button>
         </Tilt3DCard>
 
         {/* Pinned Campus Notice */}
         {pinnedNotice && (
-          <div
+          <button
+            type="button"
             onClick={() => setActiveTab('campus_hub')}
-            className="glass-3d-subtle cursor-pointer rounded-3xl border border-amber-500/25 p-5 transition hover:border-amber-400/50"
+            className="glass-3d-subtle w-full rounded-3xl border border-amber-500/25 p-5 text-left transition hover:border-amber-400/50"
           >
             <div className="mb-1.5 flex items-center justify-between">
               <span className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
-                <ShieldAlert className="h-4 w-4" />
+                <ShieldAlert className="h-4 w-4" aria-hidden="true" />
                 Campus Notice
               </span>
               <span className="text-[10px] text-slate-400">{pinnedNotice.createdAt}</span>
             </div>
-            <h4 className="text-sm font-bold text-white">{pinnedNotice.title}</h4>
-            <p className="mt-1 line-clamp-2 text-xs text-slate-400">{pinnedNotice.body}</p>
+            <h2 className="text-sm font-bold text-white">{pinnedNotice.title}</h2>
+            <p className="mt-1 line-clamp-2 text-xs text-slate-300">{pinnedNotice.body}</p>
             <span className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-cyan-300">
-              <Sparkles className="h-3 w-3" /> Summarize with Gemini AI →
+              <Sparkles className="h-3 w-3" aria-hidden="true" /> Summarize with Gemini AI →
             </span>
-          </div>
+          </button>
         )}
       </div>
     </div>

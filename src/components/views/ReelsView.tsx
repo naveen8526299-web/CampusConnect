@@ -68,8 +68,8 @@ export const ReelsView: React.FC = () => {
   if (!currentReel || !author) {
     return (
       <div className="mx-auto max-w-xl glass-3d space-y-3 rounded-3xl p-10 text-center">
-        <Film className="mx-auto h-10 w-10 text-cyan-400" />
-        <h2 className="font-display text-xl font-bold text-white">No Campus Reels yet</h2>
+        <Film className="mx-auto h-10 w-10 text-cyan-400" aria-hidden="true" />
+        <h1 className="font-display text-xl font-bold text-white">No Campus Reels yet</h1>
         <p className="text-xs text-slate-400">
           Share a prototype clip, hackathon build showcase, or lab walkthrough for peers across colleges.
         </p>
@@ -88,7 +88,9 @@ export const ReelsView: React.FC = () => {
   const isConnected = connectedUserIds.includes(author.id);
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col items-center gap-6 lg:flex-row lg:items-start lg:justify-center">
+    <div className="mx-auto max-w-4xl space-y-4">
+      <h1 className="font-display text-lg font-bold text-white">Campus Reels &amp; Demo Showcase</h1>
+      <div className="flex flex-col items-center gap-6 lg:flex-row lg:items-start lg:justify-center">
       {/* 3D Vertical Reel Stage */}
       <div className="relative flex items-center gap-4">
         <motion.div
@@ -142,13 +144,15 @@ export const ReelsView: React.FC = () => {
             {/* Animated Reel Progress Bar */}
             <div className="absolute inset-x-4 bottom-2 flex items-center gap-2">
               <button
+                type="button"
+                aria-label={playing ? 'Pause reel preview' : 'Play reel preview'}
                 onClick={(e) => {
                   e.stopPropagation();
                   setPlaying((p) => !p);
                 }}
                 className="text-white"
               >
-                {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                {playing ? <Pause className="h-3.5 w-3.5" aria-hidden="true" /> : <Play className="h-3.5 w-3.5" aria-hidden="true" />}
               </button>
               <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/25">
                 <motion.div
@@ -386,6 +390,7 @@ export const ReelsView: React.FC = () => {
             ))}
           </div>
         </div>
+      </div>
       </div>
     </div>
   );

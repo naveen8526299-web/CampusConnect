@@ -516,7 +516,7 @@ describe('Hackathon Campaign, Verified Prize Draw, Hub & Team Invites', () => {
     assert.equal(joinData.joined, true);
     assert.ok(joinData.campaign.hubMemberIds.includes('usr-aarav'));
 
-    // Connect request & team-up invite + quick reply persist cleanly
+    // Connect request send, withdraw, and accept persist cleanly
     const connectRes = await fetch(`${baseUrl}/api/hackathon/campaign/connect`, {
       method: 'POST',
       headers: {
@@ -530,6 +530,43 @@ describe('Hackathon Campaign, Verified Prize Draw, Hub & Team Invites', () => {
       }),
     });
     assert.equal(connectRes.status, 201);
+
+    const withdrawRes = await fetch(`${baseUrl}/api/hackathon/campaign/connect`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${verifiedLogin.token}`,
+      },
+      body: JSON.stringify({
+        action: 'withdraw',
+        targetUserId: 'usr-maya',
+      }),
+    });
+    assert.equal(withdrawRes.status, 200);
+    const withdrawData = await withdrawRes.json();
+    assert.equal(withdrawData.withdrawn, true);
+
+    const acceptRes = await fetch(`${baseUrl}/api/hackathon/campaign/connect`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${verifiedLogin.token}`,
+      },
+      body: JSON.stringify({
+        action: 'accept',
+        fromUserId: 'usr-maya',
+        targetUserId: 'usr-aarav',
+      }),
+    });
+    assert.equal(acceptRes.status, 200);
+    const acceptData = await acceptRes.json();
+    assert.equal(acceptData.accepted, true);
+
+    // Optional session bootstrap returns 200 authenticated:false cleanly (zero DevTools 401 noise)
+    const optSess = await fetch(`${baseUrl}/api/auth/session?optional=1`);
+    assert.equal(optSess.status, 200);
+    const optData = await optSess.json();
+    assert.equal(optData.authenticated, false);
 
     const inviteRes = await fetch(`${baseUrl}/api/hackathon/campaign/invites`, {
       method: 'POST',

@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCampus } from '../../context/CampusContext';
+import { useDialogFocusTrap } from '../../lib/useDialogFocusTrap';
 import type { NavTab } from '../../types/campus';
 
 interface CommandPaletteModalProps {
@@ -65,15 +66,15 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({ isOpen
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useDialogFocusTrap(isOpen, dialogRef, onClose, inputRef);
 
   useEffect(() => {
     if (!isOpen) {
       setQuery('');
       setSelectedIndex(0);
-      return;
     }
-    const timer = setTimeout(() => inputRef.current?.focus(), 40);
-    return () => clearTimeout(timer);
   }, [isOpen]);
 
   const items: CommandItem[] = useMemo(() => {
@@ -200,6 +201,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({ isOpen
           className="fixed inset-0 z-50 flex items-start justify-center bg-black/75 px-4 pt-16 backdrop-blur-md sm:pt-24"
         >
           <motion.div
+            ref={dialogRef}
+            tabIndex={-1}
             initial={{ opacity: 0, scale: 0.96, y: -8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: -8 }}

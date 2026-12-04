@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Camera, Film, Globe, Lock, Rocket, Sparkles, Trophy, Upload, X } from 'lucide-react';
 import { useCampus } from '../../context/CampusContext';
 import { compressImageFile } from '../../lib/imageUtils';
+import { useDialogFocusTrap } from '../../lib/useDialogFocusTrap';
 import type { FeedPost, StoryItem } from '../../types/campus';
 
 const PRESET_MEDIA = [
@@ -37,15 +38,9 @@ export const CreatePostModal: React.FC = () => {
   const [storyCategory, setStoryCategory] = useState<StoryItem['category']>('campus_life');
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!isCreateModalOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsCreateModalOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isCreateModalOpen, setIsCreateModalOpen]);
+  useDialogFocusTrap(isCreateModalOpen, dialogRef, () => setIsCreateModalOpen(false));
 
   if (!isCreateModalOpen) return null;
 
@@ -89,6 +84,8 @@ export const CreatePostModal: React.FC = () => {
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
     >
       <motion.div
+        ref={dialogRef}
+        tabIndex={-1}
         initial={{ opacity: 0, scale: 0.94, y: 12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         onClick={(e) => e.stopPropagation()}

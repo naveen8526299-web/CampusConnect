@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
 import {
   AlertCircle,
   CheckCircle2,
@@ -60,9 +59,7 @@ export const ForgotPasswordPage: React.FC = () => {
 
   return (
     <div className="mx-auto flex max-w-lg flex-col justify-center py-6 sm:py-10">
-      <motion.section
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
+      <section
         aria-labelledby="forgot-heading"
         className="glass-3d space-y-5 rounded-3xl border border-cyan-400/20 p-6 sm:p-8"
       >
@@ -71,9 +68,9 @@ export const ForgotPasswordPage: React.FC = () => {
             <KeyRound className="h-3 w-3" />
             Single-Use Expiring Reset Link (30 Min)
           </span>
-          <h2 id="forgot-heading" className="font-display text-2xl font-bold text-white">
+          <h1 id="forgot-heading" className="font-display text-2xl font-bold text-white">
             Forgot your password?
-          </h2>
+          </h1>
           <p className="text-xs leading-relaxed text-slate-300">
             Enter your account email address. For privacy and account protection, we always display the same neutral confirmation regardless of whether the email exists.
           </p>
@@ -171,7 +168,7 @@ export const ForgotPasswordPage: React.FC = () => {
             ← Back to Sign In
           </Link>
         </div>
-      </motion.section>
+      </section>
     </div>
   );
 };

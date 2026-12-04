@@ -22,20 +22,28 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
         <div className="flex min-h-screen items-center justify-center bg-[#060812] p-6 text-slate-100">
           <div className="glass-3d max-w-md space-y-4 rounded-3xl p-6 text-center">
             <AlertTriangle className="mx-auto h-10 w-10 text-amber-400" />
-            <h2 className="font-display text-xl font-bold text-white">
+            <h1 className="font-display text-xl font-bold text-white">
               Something went wrong
-            </h2>
+            </h1>
             <p className="text-xs text-slate-400">{this.state.message}</p>
             <div className="flex gap-2 pt-2">
               <button
+                type="button"
                 onClick={() => window.location.reload()}
                 className="flex-1 rounded-2xl border border-white/15 bg-white/10 py-2.5 text-xs font-semibold text-white"
               >
                 Reload Page
               </button>
               <button
+                type="button"
                 onClick={() => {
-                  localStorage.removeItem('campusverse_state_v2');
+                  try {
+                    localStorage.removeItem('campusverse_state_v5');
+                    localStorage.removeItem('campusverse_state_v2');
+                    sessionStorage.clear();
+                  } catch {
+                    // ignore
+                  }
                   window.location.href = '/feed';
                 }}
                 className="ig-btn-gradient flex flex-1 items-center justify-center gap-1.5 rounded-2xl py-2.5 text-xs font-semibold text-white"

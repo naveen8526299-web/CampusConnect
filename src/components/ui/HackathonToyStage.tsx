@@ -1,5 +1,6 @@
 import React, { Component, Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { PartyPopper, RotateCcw, RotateCw, Sparkles } from 'lucide-react';
+import { PartyPopper, Play, RotateCcw, RotateCw, Sparkles } from 'lucide-react';
+import { inspectWebGLCapability } from '../../lib/webglCapability';
 
 const HackathonToyScene = lazy(() => import('./HackathonToyScene'));
 
@@ -7,25 +8,6 @@ interface HackathonToyStageProps {
   className?: string;
   compact?: boolean;
   onCelebrate?: () => void;
-}
-
-function detectStaticFallbackNeeded(): boolean {
-  if (typeof window === 'undefined') return true;
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return true;
-  if (typeof navigator !== 'undefined') {
-    const cores = navigator.hardwareConcurrency;
-    if (typeof cores === 'number' && cores <= 2) return true;
-    const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
-    if (typeof mem === 'number' && mem <= 2) return true;
-  }
-  try {
-    const testCanvas = document.createElement('canvas');
-    const gl = testCanvas.getContext('webgl2') || testCanvas.getContext('webgl');
-    if (!gl) return true;
-  } catch {
-    return true;
-  }
-  return false;
 }
 
 class ToySceneErrorBoundary extends Component<
@@ -75,15 +57,17 @@ const StaticToyPosterIllustration: React.FC<{ celebrated: boolean }> = ({ celebr
       </g>
       <g transform="translate(42,166)">
         <rect width="36" height="36" rx="10" fill="#451a03" stroke="#f59e0b" strokeWidth="2.5" />
-        <text x="18" y="23" textAnchor="middle" fill="#fbbf24" fontSize="15" fontWeight="bold">
-          ⚡
-        </text>
+        <path
+          d="M20 7L11 20h7l-2 9 9-13h-7l2-9z"
+          fill="#fbbf24"
+        />
       </g>
       <g transform="translate(242,168)">
         <rect width="36" height="36" rx="10" fill="#4c0519" stroke="#f43f5e" strokeWidth="2.5" />
-        <text x="18" y="23" textAnchor="middle" fill="#fb7185" fontSize="15" fontWeight="bold">
-          ★
-        </text>
+        <path
+          d="M18 8l2.9 6.1 6.7.9-4.9 4.7 1.2 6.7-5.9-3.2-5.9 3.2 1.2-6.7-4.9-4.7 6.7-.9L18 8z"
+          fill="#fb7185"
+        />
       </g>
 
       {/* Sneakers & Legs */}
@@ -135,8 +119,8 @@ const StaticToyPosterIllustration: React.FC<{ celebrated: boolean }> = ({ celebr
 );
 
 /**
- * Lazy-loaded React Three Fiber toy student character stage with off-screen pause,
- * low-power / reduced-motion static fallback, and accessible keyboard controls.
+ * Lazy-loaded React Three Fiber toy student character stage with off-screen + tab-hidden pause,
+ * low-power / software-WebGL / reduced-motion static fallback, and accessible keyboard controls.
  */
 export const HackathonToyStage: React.FC<HackathonToyStageProps> = ({
   className = '',
@@ -144,17 +128,20 @@ export const HackathonToyStage: React.FC<HackathonToyStageProps> = ({
   onCelebrate,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [fallbackMode, setFallbackMode] = useState<boolean>(() => detectStaticFallbackNeeded());
-  const [isVisible, setIsVisible] = useState<boolean>(true);
-  const [celebrateCount, setCelebrateCount] = useState<number>(0);
-  const [keyboardYawOffset, setKeyboardYawOffset] = useState<number>(0);
+  const [cap, setCap] = useState(() => inspectWebGLCapability());
+  const [manualOverride, setManualOverride] = useState(false);
+  const [webGLFailed, setWebGLFailed] = useState(false);
+  const [shouldMount3D, setShouldMount3D] = useState(false);
+  const [isVisible, setIsVisible] = useState(true);
+  const [celebrateCount, setCelebrateCount] = useState(0);
+  const [keyboardYawOffset, setKeyboardYawOffset] = useState(0);
+
+  const fallbackMode = webGLFailed || (cap.lowPowerOrSoftware && !manualOverride) || !cap.supported;
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const syncMotion = () => {
-      if (mq.matches) setFallbackMode(true);
-    };
+    const syncMotion = () => setCap(inspectWebGLCapability());
     mq.addEventListener?.('change', syncMotion);
     return () => mq.removeEventListener?.('change', syncMotion);
   }, []);
@@ -179,7 +166,50 @@ export const HackathonToyStage: React.FC<HackathonToyStageProps> = ({
     };
   }, []);
 
+  useEffect(() => {
+    if (fallbackMode || shouldMount3D) return;
+    const el = containerRef.current;
+    if (!el || typeof window === 'undefined') return;
+
+    let cancelled = false;
+    let inView = false;
+
+    const activate = () => {
+      if (!cancelled && inView) {
+        setShouldMount3D(true);
+      }
+    };
+
+    const events: (keyof WindowEventMap)[] = ['pointerdown', 'pointermove', 'touchstart', 'wheel', 'keydown'];
+    const onInteract = () => activate();
+    for (const evt of events) {
+      window.addEventListener(evt, onInteract, { once: true, passive: true });
+    }
+
+    let io: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+      io = new IntersectionObserver(
+        (entries) => {
+          inView = Boolean(entries[0]?.isIntersecting);
+        },
+        { threshold: 0.1 }
+      );
+      io.observe(el);
+    } else {
+      inView = true;
+    }
+
+    return () => {
+      cancelled = true;
+      io?.disconnect();
+      for (const evt of events) {
+        window.removeEventListener(evt, onInteract);
+      }
+    };
+  }, [fallbackMode, shouldMount3D]);
+
   const triggerCelebrate = () => {
+    if (!fallbackMode) setShouldMount3D(true);
     setCelebrateCount((c) => c + 1);
     onCelebrate?.();
   };
@@ -188,6 +218,9 @@ export const HackathonToyStage: React.FC<HackathonToyStageProps> = ({
     <div
       ref={containerRef}
       data-preserve-dark="true"
+      onPointerEnter={() => {
+        if (!fallbackMode) setShouldMount3D(true);
+      }}
       className={`group relative overflow-hidden rounded-2xl border border-cyan-400/25 bg-[#050814] select-none ${
         compact ? 'h-64 sm:h-72' : 'h-72 sm:h-80 lg:h-96'
       } ${className}`}
@@ -198,7 +231,7 @@ export const HackathonToyStage: React.FC<HackathonToyStageProps> = ({
         onClick={triggerCelebrate}
         aria-hidden="true"
       >
-        {fallbackMode ? (
+        {fallbackMode || !shouldMount3D ? (
           <StaticToyPosterIllustration celebrated={celebrateCount > 0} />
         ) : (
           <ToySceneErrorBoundary fallback={<StaticToyPosterIllustration celebrated={celebrateCount > 0} />}>
@@ -208,7 +241,7 @@ export const HackathonToyStage: React.FC<HackathonToyStageProps> = ({
                 celebrateCount={celebrateCount}
                 keyboardYawOffset={keyboardYawOffset}
                 onTriggerCelebrate={triggerCelebrate}
-                onWebGLUnavailable={() => setFallbackMode(true)}
+                onWebGLUnavailable={() => setWebGLFailed(true)}
               />
             </Suspense>
           </ToySceneErrorBoundary>
@@ -217,16 +250,30 @@ export const HackathonToyStage: React.FC<HackathonToyStageProps> = ({
 
       {/* Top HUD Mode Chip */}
       <div className="pointer-events-none absolute left-3 top-3 flex items-center gap-1.5 rounded-full border border-cyan-400/30 bg-slate-950/85 px-2.5 py-1 font-mono text-[10px] font-semibold text-cyan-200 backdrop-blur-md">
-        <Sparkles className="h-3 w-3 text-cyan-300" />
-        {fallbackMode ? 'STATIC POSTER MODE' : 'R3F 3D TOY MASCOT'}
+        <Sparkles className="h-3 w-3 text-cyan-300" aria-hidden="true" />
+        {fallbackMode ? 'STATIC POSTER MODE' : shouldMount3D ? 'R3F 3D TOY MASCOT' : '3D READY • MOVE OR TAP'}
       </div>
+
+      {cap.supported && fallbackMode && !cap.reducedMotion && !webGLFailed && (
+        <button
+          type="button"
+          onClick={() => {
+            setManualOverride(true);
+            setShouldMount3D(true);
+          }}
+          aria-label="Enable 3D Toy Mascot scene"
+          className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full border border-cyan-400/35 bg-slate-950/90 px-2.5 py-1 font-mono text-[10px] font-semibold text-cyan-200 hover:bg-cyan-500/20"
+        >
+          <Play className="h-3 w-3" /> Enable 3D
+        </button>
+      )}
 
       {/* Keyboard Accessible Action Bar */}
       <div className="absolute bottom-2.5 left-2.5 right-2.5 flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
           onClick={triggerCelebrate}
-          className="inline-flex items-center gap-1.5 rounded-full border border-fuchsia-400/40 bg-slate-950/90 px-3 py-1.5 text-[11px] font-semibold text-white shadow-lg backdrop-blur-md transition hover:border-cyan-400 hover:bg-cyan-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-fuchsia-400/40 bg-slate-950/90 px-3 py-1.5 text-[11px] font-semibold text-white shadow-lg backdrop-blur-md transition hover:border-cyan-400 hover:bg-cyan-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         >
           <PartyPopper className="h-3.5 w-3.5 text-amber-300" />
           <span>{celebrateCount > 0 ? 'Confetti Burst! Again' : 'Click Toy or Celebrate'}</span>
@@ -236,17 +283,23 @@ export const HackathonToyStage: React.FC<HackathonToyStageProps> = ({
           <div className="flex items-center gap-1" role="group" aria-label="Rotate 3D mascot">
             <button
               type="button"
-              onClick={() => setKeyboardYawOffset((y) => y - 0.5)}
+              onClick={() => {
+                setShouldMount3D(true);
+                setKeyboardYawOffset((y) => y - 0.5);
+              }}
               aria-label="Rotate 3D toy character left"
-              className="rounded-full border border-white/15 bg-slate-950/85 p-1.5 text-slate-200 backdrop-blur-md transition hover:border-cyan-400 hover:text-cyan-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+              className="rounded-full border border-white/15 bg-slate-950/85 p-2 text-slate-200 backdrop-blur-md transition hover:border-cyan-400 hover:text-cyan-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             >
               <RotateCcw className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
-              onClick={() => setKeyboardYawOffset((y) => y + 0.5)}
+              onClick={() => {
+                setShouldMount3D(true);
+                setKeyboardYawOffset((y) => y + 0.5);
+              }}
               aria-label="Rotate 3D toy character right"
-              className="rounded-full border border-white/15 bg-slate-950/85 p-1.5 text-slate-200 backdrop-blur-md transition hover:border-cyan-400 hover:text-cyan-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+              className="rounded-full border border-white/15 bg-slate-950/85 p-2 text-slate-200 backdrop-blur-md transition hover:border-cyan-400 hover:text-cyan-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             >
               <RotateCw className="h-3.5 w-3.5" />
             </button>

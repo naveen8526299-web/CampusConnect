@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Heart, Send, X } from 'lucide-react';
 import { useCampus } from '../../context/CampusContext';
+import { useDialogFocusTrap } from '../../lib/useDialogFocusTrap';
 import { SmartImage } from './SmartImage';
 
 export const StoryViewerModal: React.FC = () => {
@@ -20,10 +21,13 @@ export const StoryViewerModal: React.FC = () => {
 
   const [replyText, setReplyText] = useState('');
   const replyDraftRef = useRef('');
+  const dialogRef = useRef<HTMLDivElement>(null);
   const [progress, setProgress] = useState(0);
 
   const currentIndex = stories.findIndex((s) => s.id === viewingStoryId);
   const activeStory = currentIndex >= 0 ? stories[currentIndex] : null;
+
+  useDialogFocusTrap(Boolean(activeStory), dialogRef, () => setViewingStoryId(null));
   const author = activeStory ? users.find((u) => u.id === activeStory.authorId) : null;
   const college = activeStory ? colleges.find((c) => c.id === activeStory.collegeId) : null;
 
@@ -102,6 +106,8 @@ export const StoryViewerModal: React.FC = () => {
         className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 backdrop-blur-xl"
       >
         <div
+          ref={dialogRef}
+          tabIndex={-1}
           data-preserve-dark="true"
           onClick={(e) => e.stopPropagation()}
           className="relative flex w-full max-w-md flex-col overflow-hidden rounded-3xl border border-white/15 bg-slate-950 shadow-2xl"

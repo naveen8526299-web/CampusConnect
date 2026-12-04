@@ -368,7 +368,7 @@ export async function pushServerStateSnapshot(snapshot: Record<string, unknown>)
 
 export async function fetchSessionUserApi(token?: string | null): Promise<AuthUserSummary | null> {
   try {
-    const res = await fetch('/api/auth/session', {
+    const res = await fetch('/api/auth/session?optional=1', {
       credentials: 'include',
       headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       cache: 'no-store',
@@ -532,13 +532,22 @@ export async function toggleJoinHackathonHubApi(
 export async function sendHackathonConnectApi(
   token: string | null,
   payload: {
+    action?: 'send' | 'withdraw' | 'accept';
+    requestId?: string;
     fromUserId: string;
-    fromName: string;
+    fromName?: string;
     targetUserId: string;
-    targetName: string;
+    targetName?: string;
     note?: string;
   }
-): Promise<{ ok: boolean; alreadyRequested?: boolean; campaign?: HackathonCampaign; error?: string }> {
+): Promise<{
+  ok: boolean;
+  alreadyRequested?: boolean;
+  withdrawn?: boolean;
+  accepted?: boolean;
+  campaign?: HackathonCampaign;
+  error?: string;
+}> {
   try {
     const res = await fetch('/api/hackathon/campaign/connect', {
       method: 'POST',
@@ -553,11 +562,13 @@ export async function sendHackathonConnectApi(
     return {
       ok: res.ok,
       alreadyRequested: Boolean(data?.alreadyRequested),
+      withdrawn: Boolean(data?.withdrawn),
+      accepted: Boolean(data?.accepted),
       campaign: data?.campaign as HackathonCampaign | undefined,
       error: data?.error,
     };
   } catch {
-    return { ok: false, error: 'Network error while sending connect request.' };
+    return { ok: false, error: 'Network error while updating connect request.' };
   }
 }
 

@@ -196,6 +196,8 @@ interface CampusContextValue {
   drawCampaignWinner: (redraw?: boolean) => Promise<{ ok: boolean; error?: string }>;
   toggleJoinCampaignHub: () => Promise<void>;
   sendCampaignConnectRequest: (targetUserId: string, note?: string) => Promise<boolean>;
+  withdrawCampaignConnectRequest: (targetUserId: string) => Promise<boolean>;
+  acceptCampaignConnectRequest: (fromUserId: string, requestId?: string) => Promise<boolean>;
   sendCampaignTeamInvite: (payload: {
     recipientId: string;
     recipientName: string;
@@ -293,6 +295,7 @@ interface CampusContextValue {
   setIsCreateModalOpen: (open: boolean) => void;
   isAuthModalOpen: boolean;
   setIsAuthModalOpen: (open: boolean) => void;
+  switchAccountFlow: (redirectPath?: string) => void;
 }
 
 const CampusContext = createContext<CampusContextValue | null>(null);
@@ -725,7 +728,15 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (Array.isArray(s.messages)) setMessages(mergeSeedMessages(s.messages));
       if (Array.isArray(s.opportunities)) setOpportunities(s.opportunities);
       if (Array.isArray(s.safetyCheckIns)) setSafetyCheckIns(s.safetyCheckIns);
-      if (Array.isArray(s.nearbyPresences)) setNearbyPresences(s.nearbyPresences);
+      if (Array.isArray(s.nearbyPresences) && s.nearbyPresences.length > 0) {
+        const byUser = new Map(SEED_NEARBY_PRESENCES.map((p) => [p.userId, p]));
+        for (const p of s.nearbyPresences) {
+          if (p && p.userId) byUser.set(p.userId, p);
+        }
+        setNearbyPresences(Array.from(byUser.values()));
+      } else {
+        setNearbyPresences(SEED_NEARBY_PRESENCES);
+      }
       if (Array.isArray(s.notifications)) setNotifications(s.notifications);
       if (Array.isArray(s.auditLogs)) setAuditLogs(s.auditLogs);
     } else if (registeredMembers.length > 0) {
@@ -767,7 +778,13 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (parsed.verifications) setVerifications(parsed.verifications);
         if (parsed.connectedUserIds) setConnectedUserIds(parsed.connectedUserIds);
         if (parsed.friendIds) setFriendIds(parsed.friendIds);
-        if (parsed.nearbyPresences) setNearbyPresences(parsed.nearbyPresences);
+        if (parsed.nearbyPresences && Array.isArray(parsed.nearbyPresences) && parsed.nearbyPresences.length > 0) {
+          const byUser = new Map(SEED_NEARBY_PRESENCES.map((p) => [p.userId, p]));
+          for (const p of parsed.nearbyPresences) {
+            if (p && p.userId) byUser.set(p.userId, p);
+          }
+          setNearbyPresences(Array.from(byUser.values()));
+        }
         if (parsed.posts) setPosts(parsed.posts);
         if (parsed.stories) setStories(parsed.stories);
         if (parsed.learningHubs) setLearningHubs(parsed.learningHubs);
@@ -858,30 +875,31 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ];
       });
       setAuthReady(true);
-    });
-
-    // Hydrate durable store so all phones share registered members, messages, stories & posts
-    void fetchServerSync(undefined, currentUserIdRef.current).then((sync) => {
-      if (sync) {
-        setServerSyncError(false);
-        if (typeof sync.version === 'number') lastServerVersionRef.current = sync.version;
-        setCloudStatus({
-          storage: sync.storage || 'local-json-file',
-          cloudPersistent: sync.cloudPersistent !== false,
-          blobSuspended: Boolean(sync.blobSuspended),
-        });
-        if (!sync.unchanged) {
-          applySharedSnapshot(sync.snapshot as Record<string, any> | null, sync.registeredMembers);
-          if (sync.hackathonCampaign) setHackathonCampaign(sync.hackathonCampaign);
+    }).finally(() => {
+      // Hydrate durable store after session verification so auth-gated views unlock immediately on slow links
+      void fetchServerSync(undefined, currentUserIdRef.current).then((sync) => {
+        if (sync) {
+          setServerSyncError(false);
+          if (typeof sync.version === 'number') lastServerVersionRef.current = sync.version;
+          setCloudStatus({
+            storage: sync.storage || 'local-json-file',
+            cloudPersistent: sync.cloudPersistent !== false,
+            blobSuspended: Boolean(sync.blobSuspended),
+          });
+          if (!sync.unchanged) {
+            applySharedSnapshot(sync.snapshot as Record<string, any> | null, sync.registeredMembers);
+            if (sync.hackathonCampaign) setHackathonCampaign(sync.hackathonCampaign);
+          }
+        } else {
+          setServerSyncError(true);
         }
-      } else {
-        setServerSyncError(true);
-      }
-      setServerHydrated(true);
+        setServerHydrated(true);
+      });
     });
   }, []);
 
   useEffect(() => {
+    if (!authReady) return;
     let active = true;
     void fetchHackathonCampaignApi(authToken, currentUserId).then((camp) => {
       if (active && camp) setHackathonCampaign(camp);
@@ -1104,6 +1122,23 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         };
       })
     );
+  };
+
+  const switchAccountFlow = (redirectPath?: string) => {
+    skipNextCloudPushRef.current = true;
+    void logoutApi();
+    setAuthToken(null);
+    setIsSignedOut(true);
+    setIsAuthModalOpenState(false);
+    try {
+      localStorage.removeItem(SESSION_KEY);
+      sessionStorage.clear();
+    } catch {
+      // Ignore storage error
+    }
+    const target = redirectPath || `${location.pathname}${location.search}` || '/feed';
+    const dest = target && target !== '/feed' ? `/login?redirect=${encodeURIComponent(target)}` : '/login';
+    navigate(dest);
   };
 
   const signOut = () => {
@@ -1843,24 +1878,31 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       ? `${team.hackathonName}: Submit "${nextItem.title}" (${pending.length} left${team.officialUrl ? ` • ${team.officialUrl}` : ''})`
       : `${team.hackathonName}: Final Submission Check (${team.officialUrl || 'Portal'})`;
     const due = nextItem?.dueDate || team.deadline;
-    setReminders((prev) => [
-      { id: `rem-hack-${Date.now()}`, title: summaryTitle, category: 'hackathon', dueDate: due, completed: false },
-      ...prev,
-    ]);
-    setNotifications((prev) => [
-      {
-        id: `not-hack-${Date.now()}`,
-        kind: 'hackathon',
-        title: `Reminder set: ${team.hackathonName}`,
-        body: nextItem
-          ? `Next due (${due}): ${nextItem.title}. ${pending.length} deliverables remaining.`
-          : `Final deadline ${team.deadline} scheduled.`,
-        createdAt: 'Just now',
-        read: false,
-        targetTab: 'study',
-      },
-      ...prev,
-    ]);
+    setReminders((prev) => {
+      if (prev.some((r) => r.title === summaryTitle)) return prev;
+      return [
+        { id: `rem-hack-${Date.now()}`, title: summaryTitle, category: 'hackathon', dueDate: due, completed: false },
+        ...prev,
+      ];
+    });
+    const notifTitle = `Reminder set: ${team.hackathonName}`;
+    setNotifications((prev) => {
+      if (prev.some((n) => n.title === notifTitle)) return prev;
+      return [
+        {
+          id: `not-hack-${Date.now()}`,
+          kind: 'hackathon',
+          title: notifTitle,
+          body: nextItem
+            ? `Next due (${due}): ${nextItem.title}. ${pending.length} deliverables remaining.`
+            : `Final deadline ${team.deadline} scheduled.`,
+          createdAt: 'Just now',
+          read: false,
+          targetTab: 'study',
+        },
+        ...prev,
+      ];
+    });
     showToast(`Reminder saved for ${due} (check Study & Quizzes)!`);
   };
 
@@ -2335,10 +2377,8 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (targetUserId === currentUser.id) return false;
     const targetUser = users.find((u) => u.id === targetUserId);
     const targetName = targetUser?.fullName || hackathonCampaign.hostName || 'Buildathon Host';
-    if (!connectedUserIds.includes(targetUserId)) {
-      toggleConnectUser(targetUserId);
-    }
     const res = await sendHackathonConnectApi(authToken, {
+      action: 'send',
       fromUserId: currentUser.id,
       fromName: currentUser.fullName,
       targetUserId,
@@ -2355,6 +2395,45 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return true;
     }
     showToast(res.error || 'Could not send connect request.');
+    return false;
+  };
+
+  const withdrawCampaignConnectRequest = async (targetUserId: string) => {
+    if (targetUserId === currentUser.id) return false;
+    const targetUser = users.find((u) => u.id === targetUserId);
+    const targetName = targetUser?.fullName || hackathonCampaign.hostName || 'Peer';
+    const res = await sendHackathonConnectApi(authToken, {
+      action: 'withdraw',
+      fromUserId: currentUser.id,
+      targetUserId,
+    });
+    if (res.campaign) setHackathonCampaign(res.campaign);
+    if (res.ok) {
+      showToast(`Withdrew connect request to ${targetName}`);
+      return true;
+    }
+    showToast(res.error || 'Could not withdraw connect request.');
+    return false;
+  };
+
+  const acceptCampaignConnectRequest = async (fromUserId: string, requestId?: string) => {
+    if (fromUserId === currentUser.id) return false;
+    const peer = users.find((u) => u.id === fromUserId);
+    const res = await sendHackathonConnectApi(authToken, {
+      action: 'accept',
+      requestId,
+      fromUserId,
+      targetUserId: currentUser.id,
+    });
+    if (res.campaign) setHackathonCampaign(res.campaign);
+    if (!connectedUserIds.includes(fromUserId)) {
+      setConnectedUserIds((prev) => Array.from(new Set([...prev, fromUserId])));
+    }
+    if (res.ok) {
+      showToast(`Accepted connect request from ${peer?.fullName || 'peer'}!`);
+      return true;
+    }
+    showToast(res.error || 'Could not accept connect request.');
     return false;
   };
 
@@ -2466,6 +2545,8 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         drawCampaignWinner,
         toggleJoinCampaignHub,
         sendCampaignConnectRequest,
+        withdrawCampaignConnectRequest,
+        acceptCampaignConnectRequest,
         sendCampaignTeamInvite,
         replyToCampaignInvite,
         toggleSaveHackathonEvent,
@@ -2522,6 +2603,7 @@ export const CampusProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setIsCreateModalOpen,
         isAuthModalOpen,
         setIsAuthModalOpen,
+        switchAccountFlow,
       }}
     >
       {children}

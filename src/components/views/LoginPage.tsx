@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
 import {
   AlertCircle,
   CheckCircle2,
@@ -143,9 +142,7 @@ export const LoginPage: React.FC = () => {
 
   return (
     <div className="mx-auto flex max-w-xl flex-col justify-center py-4 sm:py-8">
-      <motion.section
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
+      <section
         aria-labelledby="login-heading"
         className="glass-3d space-y-5 rounded-3xl border border-cyan-400/20 p-6 sm:p-8"
       >
@@ -154,9 +151,9 @@ export const LoginPage: React.FC = () => {
             <Lock className="h-3 w-3" />
             HttpOnly Cookie Session • Zero Password Storage
           </span>
-          <h2 id="login-heading" className="font-display text-2xl font-bold text-white sm:text-3xl">
+          <h1 id="login-heading" className="font-display text-2xl font-bold text-white sm:text-3xl">
             Sign in to Campus<span className="ig-gradient-text">Verse</span>
-          </h2>
+          </h1>
           <p className="text-xs leading-relaxed text-slate-300">
             Use your registered student email or 10-digit mobile number. CampusVerse never stores passwords in browser storage.
           </p>
@@ -371,7 +368,7 @@ export const LoginPage: React.FC = () => {
             Browse Campus Feed
           </Link>
         </div>
-      </motion.section>
+      </section>
     </div>
   );
 };

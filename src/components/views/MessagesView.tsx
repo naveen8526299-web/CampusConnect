@@ -30,6 +30,7 @@ import {
 import { useCampus } from '../../context/CampusContext';
 import { askGeminiAssistant } from '../../lib/api';
 import { compressImageFile } from '../../lib/imageUtils';
+import { useDialogFocusTrap } from '../../lib/useDialogFocusTrap';
 import type { DirectMessage, MessageThread } from '../../types/campus';
 import { SmartImage } from '../ui/SmartImage';
 
@@ -123,14 +124,8 @@ export const MessagesView: React.FC = () => {
     }
   }, [screenStream]);
 
-  useEffect(() => {
-    if (!showNewModal) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowNewModal(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showNewModal]);
+  const newModalRef = useRef<HTMLFormElement>(null);
+  useDialogFocusTrap(showNewModal, newModalRef, () => setShowNewModal(false));
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -232,7 +227,7 @@ export const MessagesView: React.FC = () => {
   };
 
   return (
-    <div className="mx-auto grid h-[calc(100dvh-11rem)] max-w-6xl grid-cols-1 overflow-hidden rounded-3xl border border-white/10 glass-3d md:h-[calc(100vh-7.5rem)] md:grid-cols-12">
+    <div className="mx-auto grid h-[calc(100dvh-11rem)] max-w-6xl grid-cols-1 overflow-hidden rounded-3xl border border-white/10 glass-3d md:h-[calc(100dvh-8.5rem)] md:grid-cols-12">
       {/* Threads List & Room Categories */}
       <div
         className={`${
@@ -242,15 +237,17 @@ export const MessagesView: React.FC = () => {
         <div className="space-y-2.5 border-b border-white/10 p-4">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="font-display text-lg font-bold text-white">Chats & Live Rooms</h2>
-              <p className="text-[11px] text-slate-400">Personal, Groups, Hubs & Hackathons</p>
+              <h1 className="font-display text-lg font-bold text-white">Chats &amp; Live Rooms</h1>
+              <p className="text-[11px] text-slate-400">Personal, Groups, Hubs &amp; Hackathons</p>
             </div>
             <button
+              type="button"
               onClick={() => setShowNewModal(true)}
+              aria-label="Create new chat or discussion room"
               className="ig-btn-gradient flex items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-bold text-white"
             >
-              <MessageSquarePlus className="h-3.5 w-3.5" />
-              New
+              <MessageSquarePlus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>New</span>
             </button>
           </div>
 
@@ -533,20 +530,24 @@ export const MessagesView: React.FC = () => {
                   </div>
                   <div className="flex items-center gap-2">
                     <button
+                      type="button"
+                      aria-label={micOn ? 'Mute microphone' : 'Unmute microphone'}
                       onClick={() => setMicOn((m) => !m)}
                       className={`rounded-xl p-2 text-xs ${
                         micOn ? 'bg-white/10 text-white' : 'bg-rose-500/20 text-rose-300'
                       }`}
                     >
-                      {micOn ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
+                      {micOn ? <Mic className="h-4 w-4" aria-hidden="true" /> : <MicOff className="h-4 w-4" aria-hidden="true" />}
                     </button>
                     <button
+                      type="button"
+                      aria-label={camOn ? 'Turn camera off' : 'Turn camera on'}
                       onClick={() => setCamOn((c) => !c)}
                       className={`rounded-xl p-2 text-xs ${
                         camOn ? 'bg-white/10 text-white' : 'bg-white/5 text-slate-400'
                       }`}
                     >
-                      {camOn ? <Video className="h-4 w-4" /> : <VideoOff className="h-4 w-4" />}
+                      {camOn ? <Video className="h-4 w-4" aria-hidden="true" /> : <VideoOff className="h-4 w-4" aria-hidden="true" />}
                     </button>
                   </div>
                 </div>
@@ -676,13 +677,13 @@ export const MessagesView: React.FC = () => {
                           </span>
                         )}
                         <div className="flex gap-1 opacity-75 sm:opacity-0 sm:group-hover:opacity-100">
-                          <button onClick={() => reactToMessage(msg.id, '🔥')} className="text-[11px] hover:scale-125">
+                          <button type="button" aria-label="React with fire emoji" onClick={() => reactToMessage(msg.id, '🔥')} className="text-[11px] hover:scale-125">
                             🔥
                           </button>
-                          <button onClick={() => reactToMessage(msg.id, '❤️')} className="text-[11px] hover:scale-125">
+                          <button type="button" aria-label="React with heart emoji" onClick={() => reactToMessage(msg.id, '❤️')} className="text-[11px] hover:scale-125">
                             ❤️
                           </button>
-                          <button onClick={() => reactToMessage(msg.id, '👍')} className="text-[11px] hover:scale-125">
+                          <button type="button" aria-label="React with thumbs up emoji" onClick={() => reactToMessage(msg.id, '👍')} className="text-[11px] hover:scale-125">
                             👍
                           </button>
                           <button
@@ -802,9 +803,10 @@ export const MessagesView: React.FC = () => {
                 />
                 <button
                   type="submit"
-                  className="ig-btn-gradient flex h-10 w-10 items-center justify-center rounded-full text-white"
+                  aria-label="Send message"
+                  className="ig-btn-gradient flex h-11 w-11 items-center justify-center rounded-full text-white"
                 >
-                  <Send className="h-4 w-4" />
+                  <Send className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
             </form>
@@ -826,6 +828,8 @@ export const MessagesView: React.FC = () => {
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
         >
           <form
+            ref={newModalRef}
+            tabIndex={-1}
             onSubmit={handleCreateRoom}
             onClick={(e) => e.stopPropagation()}
             className="glass-3d w-full max-w-lg space-y-4 rounded-3xl p-6"

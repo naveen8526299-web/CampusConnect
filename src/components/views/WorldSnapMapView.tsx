@@ -1124,9 +1124,9 @@ export const WorldSnapMapView: React.FC = () => {
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-display text-lg font-extrabold text-white">
+                <h1 className="font-display text-lg font-extrabold text-white">
                   Coimbatore 50 km Map • Around Rathinam College
-                </h2>
+                </h1>
                 <span className="rounded-full border border-cyan-400/35 bg-cyan-500/15 px-2.5 py-0.5 text-[10px] font-bold text-cyan-200">
                   10.9346° N, 76.9786° E • Eachanari
                 </span>

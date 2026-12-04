@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
 import { MessageSquarePlus, Reply, Send, Sparkles, Users } from 'lucide-react';
 import { useCampus } from '../../context/CampusContext';
 import type { CampaignTeamInvite } from '../../types/campus';
@@ -187,11 +186,9 @@ export const TeamInviteBoard: React.FC<TeamInviteBoardProps> = ({
       {/* Invites List + Quick Replies */}
       <div className="space-y-3">
         {visibleInvites.map((invite) => (
-          <motion.div
+          <div
             key={invite.id}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="space-y-2.5 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5"
+            className="cv-page-enter space-y-2.5 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
@@ -267,7 +264,7 @@ export const TeamInviteBoard: React.FC<TeamInviteBoardProps> = ({
                 Reply
               </button>
             </div>
-          </motion.div>
+          </div>
         ))}
       </div>
     </div>

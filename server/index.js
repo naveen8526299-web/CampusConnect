@@ -22,16 +22,81 @@ const DB_PATH = process.env.CAMPUSVERSE_DB_PATH
   ? '/tmp/campusverse-db.json'
   : BUNDLED_DB_PATH;
 
-app.use(cors());
+const ALLOWED_ORIGINS = new Set([
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:4173',
+  'http://127.0.0.1:4173',
+  'http://localhost:3099',
+  'http://127.0.0.1:3099',
+  'https://campusverse-five.vercel.app',
+  ...(process.env.APP_BASE_URL
+    ? (() => {
+        try {
+          return [new URL(process.env.APP_BASE_URL).origin];
+        } catch {
+          return [];
+        }
+      })()
+    : []),
+]);
+
+function isAllowedCorsOrigin(origin) {
+  if (!origin) return true;
+  if (ALLOWED_ORIGINS.has(origin)) return true;
+  return /^https:\/\/campusverse(?:-[a-z0-9-]+)?\.vercel\.app$/i.test(origin);
+}
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (isAllowedCorsOrigin(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error('CORS origin denied'));
+    },
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  })
+);
 app.use(express.json({ limit: '10mb' }));
 
-// Security hardening headers
-app.use((_req, res, next) => {
+// Security hardening headers (mirrored in vercel.json)
+app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(self)');
+  if (!req.path.startsWith('/api/')) {
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' https:; worker-src 'self' blob:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
+    );
+  }
   next();
 });
+
+function sanitizeTextInput(value, maxLen = 400) {
+  return String(value || '')
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/[<>]/g, '')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function sanitizeSafeUrl(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  if (raw.startsWith('/')) return raw;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,/i.test(raw)) return raw;
+  try {
+    const u = new URL(raw);
+    if (u.protocol === 'https:' || u.protocol === 'http:') return u.toString();
+  } catch {
+    return '';
+  }
+  return '';
+}
 
 const geminiApiKey = process.env.GEMINI_API_KEY?.trim();
 const aiClient = geminiApiKey ? new GoogleGenAI({ apiKey: geminiApiKey }) : null;
@@ -917,6 +982,10 @@ function buildAuthSessionToken(account, rememberMe = false) {
   );
 }
 
+function getClientIp(req) {
+  return String(req.ip || req.headers['x-forwarded-for'] || 'local').split(',')[0].trim();
+}
+
 async function sendPasswordResetEmail(toEmail, fullName, resetUrl) {
   const resendKey = (process.env.RESEND_API_KEY || '').trim();
   const fromEmail = (process.env.RESET_FROM_EMAIL || 'CampusVerse <onboarding@resend.dev>').trim();
@@ -932,7 +1001,7 @@ async function sendPasswordResetEmail(toEmail, fullName, resetUrl) {
           from: fromEmail,
           to: [toEmail],
           subject: 'Reset your CampusVerse password',
-          text: `Hi ${fullName || 'Student'},\n\nUse this single-use link (valid for 30 minutes) to set a new CampusVerse password:\n${resetUrl}\n\nIf you did not request this, you can safely ignore this email.`,
+          text: `Hi ${sanitizeTextInput(fullName || 'Student', 80)},\n\nUse this single-use link (valid for 30 minutes) to set a new CampusVerse password:\n${resetUrl}\n\nIf you did not request this, you can safely ignore this email.`,
         }),
       });
       if (!res.ok) {
@@ -944,7 +1013,7 @@ async function sendPasswordResetEmail(toEmail, fullName, resetUrl) {
     }
   }
   if (!process.env.VERCEL && process.env.NODE_ENV !== 'test') {
-    console.log(`[CampusVerse Reset Mailer] Reset link for ${toEmail}: ${resetUrl}`);
+    process.stdout.write(`[CampusVerse Reset Mailer] Generated single-use reset token for ${toEmail}\n`);
   }
 }
 
@@ -968,6 +1037,9 @@ function getResetTokenValidation(rawToken) {
 }
 
 app.post('/api/auth/register', async (req, res) => {
+  if (!checkRateLimit(`register-ip:${getClientIp(req)}`, 15, 10 * 60_000)) {
+    return res.status(429).json({ error: 'Too many registration attempts. Please wait a few minutes.' });
+  }
   await syncStoreFromCloud(true);
   const {
     phone: rawPhone,
@@ -1038,8 +1110,8 @@ app.post('/api/auth/register', async (req, res) => {
   }
 
   const userId = `usr-${Date.now()}`;
-  const cleanName = String(fullName).trim();
-  const cleanHandle = (handle || cleanName.split(' ')[0]).replace(/^@/, '').toLowerCase() + Math.floor(Math.random() * 90 + 10);
+  const cleanName = sanitizeTextInput(fullName, 80);
+  const cleanHandle = sanitizeTextInput((handle || cleanName.split(' ')[0]).replace(/^@/, ''), 28).toLowerCase() + Math.floor(Math.random() * 90 + 10);
   const storageKey = phone || `email:${cleanEmail}`;
 
   const account = {
@@ -1049,14 +1121,14 @@ app.post('/api/auth/register', async (req, res) => {
     passwordHash: hashPassword(String(password)),
     sessionVersion: 1,
     role: 'student',
-    collegeId,
+    collegeId: sanitizeTextInput(collegeId, 48),
     fullName: cleanName,
     handle: cleanHandle,
-    department: String(department).trim(),
-    degree: String(degree || 'B.Tech').trim(),
-    academicYear: String(academicYear || '1st Year').trim(),
-    section: String(section || 'A').trim(),
-    rollNumber: String(rollNumber || 'PENDING').trim(),
+    department: sanitizeTextInput(department, 48),
+    degree: sanitizeTextInput(degree || 'B.Tech', 32),
+    academicYear: sanitizeTextInput(academicYear || '1st Year', 24),
+    section: sanitizeTextInput(section || 'A', 12),
+    rollNumber: sanitizeTextInput(rollNumber || 'PENDING', 32),
     verificationStatus: 'pending_verification',
   };
 
@@ -1278,6 +1350,9 @@ app.post('/api/auth/forgot-password', async (req, res) => {
 });
 
 app.get('/api/auth/reset-password/validate', async (req, res) => {
+  if (!checkRateLimit(`reset-val-ip:${getClientIp(req)}`, 40, 10 * 60_000)) {
+    return res.status(429).json({ valid: false, error: 'Too many token checks. Wait a few minutes.' });
+  }
   await syncStoreFromCloud(false);
   const check = getResetTokenValidation(req.query?.token);
   if (!check.valid) {
@@ -1290,6 +1365,9 @@ app.get('/api/auth/reset-password/validate', async (req, res) => {
 });
 
 app.post('/api/auth/reset-password', async (req, res) => {
+  if (!checkRateLimit(`reset-ip:${getClientIp(req)}`, 12, 10 * 60_000)) {
+    return res.status(429).json({ ok: false, error: 'Too many password reset attempts. Please wait a minute.' });
+  }
   await syncStoreFromCloud(true);
   const token = String(req.body?.token || '').trim();
   const newPassword = String(req.body?.newPassword || '');
@@ -1327,18 +1405,29 @@ app.post('/api/auth/reset-password', async (req, res) => {
 app.get('/api/auth/session', async (req, res) => {
   await syncStoreFromCloud(false);
   const session = extractBearerSession(req);
-  if (!session) return res.status(401).json({ error: 'Invalid or expired session.' });
+  if (!session) {
+    if (req.query?.optional === '1') {
+      return res.status(200).json({ authenticated: false, user: null });
+    }
+    return res.status(401).json({ error: 'Invalid or expired session.' });
+  }
   const account = Object.values(store.authUsers).find((u) => u.userId === session.userId);
   if (!account) {
     if (!isCloudPersistent() && session.fullName && session.collegeId) {
-      return res.json({ user: sanitizePublicAccount(session) });
+      return res.json({ authenticated: true, user: sanitizePublicAccount(session) });
+    }
+    if (req.query?.optional === '1') {
+      return res.status(200).json({ authenticated: false, user: null });
     }
     return res.status(404).json({ error: 'User no longer exists.' });
   }
-  return res.json({ user: sanitizePublicAccount(account) });
+  return res.json({ authenticated: true, user: sanitizePublicAccount(account) });
 });
 
 app.post('/api/auth/change-password', async (req, res) => {
+  if (!checkRateLimit(`change-pw-ip:${getClientIp(req)}`, 15, 10 * 60_000)) {
+    return res.status(429).json({ error: 'Too many password updates. Please wait a minute.' });
+  }
   await syncStoreFromCloud(true);
   const session = extractBearerSession(req);
   if (!session) return res.status(401).json({ error: 'Valid signed session required.' });
@@ -1614,18 +1703,37 @@ app.post('/api/chat/messages', async (req, res) => {
   const tId = threadId || message?.threadId;
   if (!tId) return res.status(400).json({ error: 'threadId is required.' });
 
-  const finalMsg =
+  const cleanMsg =
     message && message.id
-      ? message
+      ? {
+          ...message,
+          body: sanitizeTextInput(message.body, 2000),
+          attachment: message.attachment
+            ? {
+                ...message.attachment,
+                name: sanitizeTextInput(message.attachment.name, 120),
+                previewUrl: message.attachment.previewUrl
+                  ? sanitizeSafeUrl(message.attachment.previewUrl)
+                  : undefined,
+              }
+            : undefined,
+        }
       : {
           id: `msg-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
           threadId: tId,
-          senderId: senderId || 'usr-aarav',
-          body: String(body || '').trim(),
-          needType: needType || 'general',
-          attachment,
+          senderId: sanitizeTextInput(senderId || 'usr-aarav', 64),
+          body: sanitizeTextInput(body, 2000),
+          needType: sanitizeTextInput(needType || 'general', 24) || 'general',
+          attachment: attachment
+            ? {
+                ...attachment,
+                name: sanitizeTextInput(attachment.name, 120),
+                previewUrl: attachment.previewUrl ? sanitizeSafeUrl(attachment.previewUrl) : undefined,
+              }
+            : undefined,
           createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         };
+  const finalMsg = cleanMsg;
 
   if (!finalMsg.body && !finalMsg.attachment) {
     return res.status(400).json({ error: 'Message body or attachment required.' });
@@ -1832,11 +1940,49 @@ app.post('/api/hackathon/campaign/connect', async (req, res) => {
   await syncStoreFromCloud(false);
   const campaign = ensureHackathonCampaign(store);
   const actor = extractBearerSession(req);
-  const fromUserId = actor?.userId || String(req.body?.fromUserId || '').trim();
-  const fromName = actor?.fullName || String(req.body?.fromName || 'Verified Student').trim();
-  const targetUserId = String(req.body?.targetUserId || '').trim();
-  const targetName = String(req.body?.targetName || 'Campus Peer').trim();
-  const note = String(req.body?.note || '').trim().slice(0, 280);
+  const action = String(req.body?.action || 'send').trim();
+  const fromUserId = sanitizeTextInput(actor?.userId || req.body?.fromUserId, 64);
+  const fromName = sanitizeTextInput(actor?.fullName || req.body?.fromName || 'Verified Student', 80);
+  const targetUserId = sanitizeTextInput(req.body?.targetUserId, 64);
+  const targetName = sanitizeTextInput(req.body?.targetName || 'Campus Peer', 80);
+  const note = sanitizeTextInput(req.body?.note, 280);
+
+  if (action === 'withdraw') {
+    if (!fromUserId || !targetUserId) {
+      return res.status(400).json({ error: 'fromUserId and targetUserId are required.' });
+    }
+    campaign.connectRequests = campaign.connectRequests.filter(
+      (r) => !(r.fromUserId === fromUserId && r.targetUserId === targetUserId)
+    );
+    await persistStore(store);
+    return res.json({
+      ok: true,
+      withdrawn: true,
+      campaign: serializeCampaign(campaign, fromUserId),
+    });
+  }
+
+  if (action === 'accept') {
+    const requestId = sanitizeTextInput(req.body?.requestId, 80);
+    const acceptorId = actor?.userId || targetUserId;
+    const senderUserId = sanitizeTextInput(req.body?.fromUserId, 64);
+    const match = campaign.connectRequests.find(
+      (r) =>
+        (requestId && r.id === requestId && (!acceptorId || r.targetUserId === acceptorId)) ||
+        (senderUserId && r.fromUserId === senderUserId && (!acceptorId || r.targetUserId === acceptorId))
+    );
+    if (!match) {
+      return res.status(404).json({ error: 'Connect request not found.' });
+    }
+    match.status = 'accepted';
+    await persistStore(store);
+    return res.json({
+      ok: true,
+      accepted: true,
+      request: match,
+      campaign: serializeCampaign(campaign, acceptorId || senderUserId),
+    });
+  }
 
   if (!fromUserId || !targetUserId) {
     return res.status(400).json({ error: 'fromUserId and targetUserId are required.' });
@@ -1881,13 +2027,13 @@ app.post('/api/hackathon/campaign/invites', async (req, res) => {
   await syncStoreFromCloud(false);
   const campaign = ensureHackathonCampaign(store);
   const actor = extractBearerSession(req);
-  const senderId = actor?.userId || String(req.body?.senderId || '').trim();
-  const senderName = actor?.fullName || String(req.body?.senderName || 'Student Builder').trim();
-  const senderCollege = String(req.body?.senderCollege || 'CAMPUS').trim().slice(0, 24);
-  const recipientId = String(req.body?.recipientId || 'usr-all').trim();
-  const recipientName = String(req.body?.recipientName || 'Open Squad Invite').trim();
-  const roleOffered = String(req.body?.roleOffered || 'Full-Stack / AI Teammate').trim().slice(0, 80);
-  const message = String(req.body?.message || '').trim().slice(0, 400);
+  const senderId = sanitizeTextInput(actor?.userId || req.body?.senderId, 64);
+  const senderName = sanitizeTextInput(actor?.fullName || req.body?.senderName || 'Student Builder', 80);
+  const senderCollege = sanitizeTextInput(req.body?.senderCollege || 'CAMPUS', 24);
+  const recipientId = sanitizeTextInput(req.body?.recipientId || 'usr-all', 64);
+  const recipientName = sanitizeTextInput(req.body?.recipientName || 'Open Squad Invite', 80);
+  const roleOffered = sanitizeTextInput(req.body?.roleOffered || 'Full-Stack / AI Teammate', 80);
+  const message = sanitizeTextInput(req.body?.message, 400);
 
   if (!senderId || !message) {
     return res.status(400).json({ error: 'Sender and invite message are required.' });
@@ -1920,11 +2066,11 @@ app.post('/api/hackathon/campaign/invites/:inviteId/reply', async (req, res) => 
   await syncStoreFromCloud(false);
   const campaign = ensureHackathonCampaign(store);
   const actor = extractBearerSession(req);
-  const inviteId = String(req.params.inviteId || '');
-  const text = String(req.body?.text || '').trim().slice(0, 320);
+  const inviteId = sanitizeTextInput(req.params.inviteId, 80);
+  const text = sanitizeTextInput(req.body?.text, 320);
   const isQuickReply = Boolean(req.body?.isQuickReply);
-  const authorId = actor?.userId || String(req.body?.authorId || '').trim();
-  const authorName = actor?.fullName || String(req.body?.authorName || 'Student Peer').trim();
+  const authorId = sanitizeTextInput(actor?.userId || req.body?.authorId, 64);
+  const authorName = sanitizeTextInput(actor?.fullName || req.body?.authorName || 'Student Peer', 80);
 
   if (!text || !authorId) {
     return res.status(400).json({ error: 'Reply text and authorId are required.' });
@@ -2125,6 +2271,6 @@ const isMainModule =
 if (isMainModule) {
   const host = process.env.HOST || (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1');
   app.listen(PORT, host, () => {
-    console.log(`CampusVerse Secure API running on http://${host}:${PORT}`);
+    process.stdout.write(`CampusVerse Secure API running on http://${host}:${PORT}\n`);
   });
 }

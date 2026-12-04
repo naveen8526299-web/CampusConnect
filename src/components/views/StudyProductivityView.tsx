@@ -79,9 +79,9 @@ export const StudyProductivityView: React.FC = () => {
             <CalendarCheck className="h-3.5 w-3.5" />
             Academic Productivity & Practice
           </span>
-          <h2 className="mt-2 font-display text-2xl font-extrabold text-white">
-            Smart Reminders & Campus Quizzes
-          </h2>
+          <h1 className="mt-2 font-display text-2xl font-extrabold text-white">
+            Smart Reminders &amp; Campus Quizzes
+          </h1>
           <p className="text-sm text-slate-400">
             Track assignments, hackathon deadlines, quiet notification hours, and practice quizzes.
           </p>
@@ -131,8 +131,12 @@ export const StudyProductivityView: React.FC = () => {
                 onChange={(e) => setRemDue(e.target.value)}
                 className="flex-1 rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-xs text-white"
               />
-              <button type="submit" className="ig-btn-gradient rounded-xl px-3.5 py-2 text-xs font-semibold text-white">
-                <Plus className="h-4 w-4" />
+              <button
+                type="submit"
+                aria-label="Add academic reminder"
+                className="ig-btn-gradient rounded-xl px-3.5 py-2 text-xs font-semibold text-white"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
           </form>
@@ -162,10 +166,12 @@ export const StudyProductivityView: React.FC = () => {
                   </div>
                 </button>
                 <button
+                  type="button"
+                  aria-label={`Delete reminder: ${rem.title}`}
                   onClick={() => deleteReminder(rem.id)}
-                  className="rounded-lg p-1.5 text-slate-500 hover:bg-white/10 hover:text-rose-300"
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-rose-300"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               </div>
             ))}

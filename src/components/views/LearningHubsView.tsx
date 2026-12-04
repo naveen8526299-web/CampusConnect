@@ -142,9 +142,9 @@ export const LearningHubsView: React.FC = () => {
               <BookOpen className="h-3.5 w-3.5" />
               Focused Learning Communities
             </span>
-            <h2 className="mt-2 font-display text-2xl font-extrabold text-white">
-              Learning Hubs & Study Spaces
-            </h2>
+            <h1 className="mt-2 font-display text-2xl font-extrabold text-white">
+              Learning Hubs &amp; Study Spaces
+            </h1>
             <p className="text-sm text-slate-400">
               Topic channels, progress rings, bookmarked study notes, live polls, and task boards across campuses.
             </p>

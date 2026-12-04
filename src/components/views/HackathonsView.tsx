@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BellPlus,
   Bookmark,
@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useCampus } from '../../context/CampusContext';
 import { askGeminiAssistant } from '../../lib/api';
+import { useDialogFocusTrap } from '../../lib/useDialogFocusTrap';
 import type { CampusUser } from '../../types/campus';
 import { RichText } from '../ui/RichText';
 import { SmartImage } from '../ui/SmartImage';
@@ -74,6 +75,9 @@ export const HackathonsView: React.FC = () => {
   const [applyTargetId, setApplyTargetId] = useState<string | null>(null);
   const [rolePitch, setRolePitch] = useState('');
   const [profileModalUser, setProfileModalUser] = useState<CampusUser | null>(null);
+  const profileModalRef = useRef<HTMLDivElement>(null);
+
+  useDialogFocusTrap(Boolean(profileModalUser), profileModalRef, () => setProfileModalUser(null));
 
   // Per-team add deliverable & submission link state
   const [newMsTitle, setNewMsTitle] = useState<Record<string, string>>({});
@@ -162,9 +166,9 @@ export const HackathonsView: React.FC = () => {
               <Rocket className="h-3.5 w-3.5" />
               Hackathon & Project Collaboration Centre
             </span>
-            <h2 className="mt-2 font-display text-2xl font-extrabold text-white">
-              Squad Profiles, Submission Trackers & Same-Hackathon Chats
-            </h2>
+            <h1 className="mt-2 font-display text-2xl font-extrabold text-white">
+              Squad Profiles, Submission Trackers &amp; Same-Hackathon Chats
+            </h1>
             <p className="text-sm text-slate-400">
               See member counts, what is submitted vs left with deadlines, set reminders from official links, chat across squads, and plan with Gemini.
             </p>
@@ -848,6 +852,8 @@ export const HackathonsView: React.FC = () => {
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
         >
           <div
+            ref={profileModalRef}
+            tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
             className="glass-3d w-full max-w-md space-y-4 rounded-3xl p-6"
           >
@@ -869,10 +875,12 @@ export const HackathonsView: React.FC = () => {
                 </div>
               </div>
               <button
+                type="button"
+                aria-label="Close member profile modal"
                 onClick={() => setProfileModalUser(null)}
                 className="rounded-full bg-white/10 p-1.5 text-slate-300"
               >
-                <X className="h-4 w-4" />
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
             <p className="text-xs text-slate-300">{profileModalUser.bio}</p>

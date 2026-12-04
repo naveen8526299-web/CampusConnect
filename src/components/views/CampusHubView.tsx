@@ -24,7 +24,6 @@ import {
   Users,
   XCircle,
 } from 'lucide-react';
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useCampus } from '../../context/CampusContext';
 import { askGeminiAssistant } from '../../lib/api';
 import type { Announcement, VerificationSubmission } from '../../types/campus';
@@ -69,7 +68,7 @@ export const CampusHubView: React.FC = () => {
     auditLogs,
     cloudStatus,
     syncAdminOverview,
-    setIsAuthModalOpen,
+    switchAccountFlow,
   } = useCampus();
 
   const [subTab, setSubTab] = useState<'announcements' | 'opportunities' | 'safety' | 'admin'>(
@@ -146,9 +145,9 @@ export const CampusHubView: React.FC = () => {
               <Building2 className="h-3.5 w-3.5" />
               {activeCollege.name} ({activeCollege.code})
             </span>
-            <h2 className="mt-2 font-display text-2xl font-extrabold text-white">
+            <h1 className="mt-2 font-display text-2xl font-extrabold text-white">
               Smart Campus Command Hub
-            </h2>
+            </h1>
             <p className="text-sm text-slate-400">
               Announcements, Clubs & Internships, Opt-In Safety Map, Student ID Verification & Admin Portal.
             </p>
@@ -271,7 +270,8 @@ export const CampusHubView: React.FC = () => {
                   <strong>Super Admin</strong> role.
                 </p>
                 <button
-                  onClick={() => setIsAuthModalOpen(true)}
+                  type="button"
+                  onClick={() => switchAccountFlow('/campus-hub')}
                   className="ig-btn-gradient w-full rounded-xl py-2 font-semibold text-white"
                 >
                   Switch to Faculty / Admin Role
@@ -635,7 +635,8 @@ export const CampusHubView: React.FC = () => {
                   ))}
                 {!canVerifyStudents && (
                   <button
-                    onClick={() => setIsAuthModalOpen(true)}
+                    type="button"
+                    onClick={() => switchAccountFlow('/campus-hub')}
                     className="ig-btn-gradient rounded-2xl px-4 py-2 text-xs font-semibold text-white"
                   >
                     Sign In as College Admin
@@ -954,13 +955,17 @@ export const CampusHubView: React.FC = () => {
                     {od.status === 'pending' && isAdminOrFaculty ? (
                       <div className="flex gap-1.5">
                         <button
+                          type="button"
                           onClick={() => reviewODRequest(od.id, 'approved')}
+                          aria-label={`Approve OD request for ${od.studentName}`}
                           className="rounded-xl bg-emerald-500/20 p-2 text-emerald-300 hover:bg-emerald-500/35"
                         >
                           <CheckCircle2 className="h-4 w-4" />
                         </button>
                         <button
+                          type="button"
                           onClick={() => reviewODRequest(od.id, 'rejected')}
+                          aria-label={`Reject OD request for ${od.studentName}`}
                           className="rounded-xl bg-rose-500/20 p-2 text-rose-300 hover:bg-rose-500/35"
                         >
                           <XCircle className="h-4 w-4" />
@@ -978,25 +983,37 @@ export const CampusHubView: React.FC = () => {
 
             {/* Department Attendance Report */}
             <div className="glass-3d space-y-4 rounded-3xl p-6 lg:col-span-6">
-              <h3 className="font-display text-base font-bold text-white">
-                Department Attendance Report ({activeCollege.code})
-              </h3>
-              <div className="h-52 w-full">
-                <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-                  <BarChart data={deptAnalytics}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" />
-                    <XAxis dataKey="dept" stroke="#94a3b8" fontSize={11} />
-                    <YAxis stroke="#94a3b8" fontSize={11} />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: '#0f172a',
-                        border: '1px solid rgba(255,255,255,0.15)',
-                        borderRadius: '12px',
-                      }}
-                    />
-                    <Bar dataKey="attendance" fill="#06b6d4" radius={[6, 6, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-display text-base font-bold text-white">
+                  Department Attendance Report ({activeCollege.code})
+                </h3>
+                <span className="font-mono text-[11px] text-cyan-300">Avg ≥ 75% target</span>
+              </div>
+              <div
+                role="img"
+                aria-label={`Department attendance chart for ${activeCollege.code}`}
+                className="flex h-52 items-end gap-2.5 rounded-2xl border border-white/10 bg-white/[0.02] px-4 pb-3 pt-6"
+              >
+                {deptAnalytics.map((item) => {
+                  const pct = Math.max(20, Math.min(100, item.attendance));
+                  return (
+                    <div key={item.dept} className="group flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1.5">
+                      <span className="font-mono text-[10px] font-semibold text-cyan-300 opacity-90 group-hover:opacity-100">
+                        {item.attendance}%
+                      </span>
+                      <div className="flex w-full flex-1 items-end">
+                        <div
+                          title={`${item.dept}: ${item.attendance}% attendance`}
+                          style={{ height: `${pct}%` }}
+                          className="w-full rounded-t-lg bg-gradient-to-t from-cyan-600/80 via-cyan-400 to-fuchsia-400/90 transition-transform duration-200 group-hover:scale-y-[1.03]"
+                        />
+                      </div>
+                      <span className="w-full truncate text-center font-mono text-[10px] text-slate-300">
+                        {item.dept}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>

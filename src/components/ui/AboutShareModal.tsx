@@ -1,7 +1,8 @@
-import React, { useEffect } from 'react';
+import React, { useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, Copy, ExternalLink, Globe, Share2, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { useCampus } from '../../context/CampusContext';
+import { useDialogFocusTrap } from '../../lib/useDialogFocusTrap';
 
 const LIVE_URL = 'https://campusverse-five.vercel.app';
 
@@ -13,15 +14,9 @@ interface AboutShareModalProps {
 export const AboutShareModal: React.FC<AboutShareModalProps> = ({ isOpen, onClose }) => {
   const { colleges, showToast } = useCampus();
   const [copied, setCopied] = React.useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
+  useDialogFocusTrap(isOpen, dialogRef, onClose);
 
   const copyWebsiteLink = async () => {
     try {
@@ -64,6 +59,8 @@ export const AboutShareModal: React.FC<AboutShareModalProps> = ({ isOpen, onClos
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
         >
           <motion.div
+            ref={dialogRef}
+            tabIndex={-1}
             initial={{ opacity: 0, scale: 0.95, y: 8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 8 }}

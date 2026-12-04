@@ -1,5 +1,4 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import {
   AlertTriangle,
   Clock,
@@ -15,16 +14,27 @@ import {
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { MobileNav } from './components/layout/MobileNav';
 import { SidebarNav } from './components/layout/SidebarNav';
-import { AboutShareModal } from './components/ui/AboutShareModal';
-import { AuthModal } from './components/ui/AuthModal';
-import { CommandPaletteModal } from './components/ui/CommandPaletteModal';
-import { CreatePostModal } from './components/ui/CreatePostModal';
-import { StoryViewerModal } from './components/ui/StoryViewerModal';
 import { FeedView } from './components/views/FeedView';
-import { MessagesView } from './components/views/MessagesView';
+import { LoginPage } from './components/views/LoginPage';
 import { CampusProvider, useCampus } from './context/CampusContext';
 import type { NavTab } from './types/campus';
 
+const AboutShareModal = lazy(() =>
+  import('./components/ui/AboutShareModal').then((m) => ({ default: m.AboutShareModal }))
+);
+const CommandPaletteModal = lazy(() =>
+  import('./components/ui/CommandPaletteModal').then((m) => ({ default: m.CommandPaletteModal }))
+);
+const CreatePostModal = lazy(() =>
+  import('./components/ui/CreatePostModal').then((m) => ({ default: m.CreatePostModal }))
+);
+const StoryViewerModal = lazy(() =>
+  import('./components/ui/StoryViewerModal').then((m) => ({ default: m.StoryViewerModal }))
+);
+
+const MessagesView = lazy(() =>
+  import('./components/views/MessagesView').then((m) => ({ default: m.MessagesView }))
+);
 const CampusHubView = lazy(() =>
   import('./components/views/CampusHubView').then((m) => ({ default: m.CampusHubView }))
 );
@@ -55,9 +65,6 @@ const StudyProductivityView = lazy(() =>
 const WorldSnapMapView = lazy(() =>
   import('./components/views/WorldSnapMapView').then((m) => ({ default: m.WorldSnapMapView }))
 );
-const LoginPage = lazy(() =>
-  import('./components/views/LoginPage').then((m) => ({ default: m.LoginPage }))
-);
 const SignupPage = lazy(() =>
   import('./components/views/SignupPage').then((m) => ({ default: m.SignupPage }))
 );
@@ -67,6 +74,22 @@ const ForgotPasswordPage = lazy(() =>
 const ResetPasswordPage = lazy(() =>
   import('./components/views/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage }))
 );
+const NotFoundPage = lazy(() =>
+  import('./components/views/NotFoundPage').then((m) => ({ default: m.NotFoundPage }))
+);
+
+if (typeof window !== 'undefined') {
+  const path = window.location.pathname;
+  if (path.startsWith('/hackathon')) {
+    void import('./components/views/HackathonCampaignView');
+  } else if (path.startsWith('/signup')) {
+    void import('./components/views/SignupPage');
+  } else if (path.startsWith('/forgot-password')) {
+    void import('./components/views/ForgotPasswordPage');
+  } else if (path.startsWith('/reset-password')) {
+    void import('./components/views/ResetPasswordPage');
+  }
+}
 
 const TAB_HEADINGS: Record<NavTab, { title: string; subtitle: string }> = {
   feed: { title: 'Campus Feed', subtitle: 'Stories, project launches & campus announcements' },
@@ -99,13 +122,14 @@ const ProtectedRoute: React.FC<{ children: React.ReactElement }> = ({ children }
 };
 
 const ViewLoadingSkeleton: React.FC = () => (
-  <div className="mx-auto max-w-6xl space-y-5" aria-label="Loading workspace section">
-    <div className="skeleton-shimmer h-32 rounded-3xl border border-white/10" />
+  <div className="mx-auto min-h-[88vh] max-w-6xl space-y-5" aria-label="Loading workspace section">
+    <div className="skeleton-shimmer h-36 rounded-3xl border border-white/10" />
     <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
-      <div className="skeleton-shimmer h-56 rounded-3xl border border-white/10" />
-      <div className="skeleton-shimmer h-56 rounded-3xl border border-white/10" />
-      <div className="skeleton-shimmer h-56 rounded-3xl border border-white/10" />
+      <div className="skeleton-shimmer h-64 rounded-3xl border border-white/10" />
+      <div className="skeleton-shimmer h-64 rounded-3xl border border-white/10" />
+      <div className="skeleton-shimmer h-64 rounded-3xl border border-white/10" />
     </div>
+    <div className="skeleton-shimmer h-72 rounded-3xl border border-white/10" />
   </div>
 );
 
@@ -115,6 +139,7 @@ const CampusShell: React.FC = () => {
     setActiveTab,
     toastMessage,
     currentUser,
+    authReady,
     isSignedOut,
     activeCollege,
     theme,
@@ -122,6 +147,9 @@ const CampusShell: React.FC = () => {
     resubmitVerification,
     setIsAuthModalOpen,
     setIsCreateModalOpen,
+    isCreateModalOpen,
+    viewingStoryId,
+    switchAccountFlow,
   } = useCampus();
 
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -167,80 +195,92 @@ const CampusShell: React.FC = () => {
           <MobileNav onOpenCommand={() => setCmdOpen(true)} onOpenAbout={() => setAboutOpen(true)} />
 
           {/* Desktop Context Header */}
-          <header className="cv-chrome sticky top-0 z-30 hidden items-center justify-between border-b px-8 py-3 backdrop-blur-xl lg:flex">
-            <div className="flex items-center gap-3">
-              <span className="font-display text-sm font-bold text-white">{heading.title}</span>
-              <span className="text-slate-500">/</span>
-              <span className="text-xs text-slate-400">{heading.subtitle}</span>
+          <header className="cv-chrome sticky top-0 z-30 hidden items-center justify-between gap-4 border-b px-6 py-2.5 backdrop-blur-xl lg:flex xl:px-8">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <span className="font-display shrink-0 text-sm font-bold text-white">{heading.title}</span>
+              <span className="text-slate-400" aria-hidden="true">/</span>
+              <span className="truncate text-xs text-slate-300">{heading.subtitle}</span>
             </div>
 
-            <div className="flex items-center gap-2">
-              <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 font-mono text-[11px] text-cyan-300">
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="max-w-[136px] truncate rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 font-mono text-[11px] text-cyan-300">
                 {activeCollege.shortName}
               </span>
               <button
                 type="button"
                 onClick={toggleTheme}
                 aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-                className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-xs text-slate-300 transition hover:border-cyan-400/35 hover:text-white"
+                className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-xs text-slate-200 transition hover:border-cyan-400/35 hover:text-white"
               >
-                {theme === 'dark' ? <Sun className="h-3.5 w-3.5 text-amber-300" /> : <Moon className="h-3.5 w-3.5 text-indigo-500" />}
+                {theme === 'dark' ? (
+                  <Sun className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                ) : (
+                  <Moon className="h-3.5 w-3.5 text-indigo-500" aria-hidden="true" />
+                )}
                 <span className="hidden xl:inline">{theme === 'dark' ? 'Light' : 'Dark'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setAboutOpen(true)}
                 aria-label="About and share CampusVerse"
-                className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-xs text-slate-300 transition hover:border-cyan-400/35 hover:text-white"
+                className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-xs text-slate-200 transition hover:border-cyan-400/35 hover:text-white"
               >
-                <Info className="h-3.5 w-3.5 text-cyan-400" />
+                <Info className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
                 <span className="hidden xl:inline">Share</span>
               </button>
               <button
                 type="button"
                 onClick={() => setCmdOpen(true)}
-                className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:border-cyan-400/35 hover:text-white"
+                className="flex min-h-[36px] items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:border-cyan-400/35 hover:text-white"
               >
-                <Search className="h-3.5 w-3.5 text-cyan-400" />
+                <Search className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
                 <span>Search</span>
-                <kbd className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+                <kbd className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
                   ⌘K
                 </kbd>
               </button>
               <button
                 type="button"
-                onClick={() => setIsCreateModalOpen(true)}
-                className="ig-btn-gradient flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold text-white"
+                onClick={() => setActiveTab('gemini_ai')}
+                className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-cyan-400/30 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-500/25"
               >
-                <PlusSquare className="h-3.5 w-3.5" />
-                New Drop
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Ask Gemini AI</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsCreateModalOpen(true)}
+                className="ig-btn-gradient flex min-h-[36px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold text-white"
+              >
+                <PlusSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>New Drop</span>
               </button>
             </div>
           </header>
 
-          <main id="main-content" className="flex flex-1 flex-col px-4 py-6 pb-24 sm:px-6 lg:px-8 lg:pb-20">
-            <div className="flex-1">
-              {/* Preview Mode Callout (hidden on standalone auth pages) */}
-              {isSignedOut && !['login', 'signup', 'forgot_password', 'reset_password'].includes(activeTab) && (
+          <main id="main-content" className="flex flex-1 flex-col px-4 py-6 pb-28 sm:px-6 lg:px-8 lg:pb-12">
+            <div className="min-h-[88vh] flex-1">
+              {/* Preview Mode Callout (immediate on /feed to prevent CLS; deferred until authReady on protected tabs) */}
+              {isSignedOut && !['login', 'signup', 'forgot_password', 'reset_password'].includes(activeTab) && (activeTab === 'feed' || authReady) && (
                 <div className="mx-auto mb-5 flex max-w-6xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-400/30 bg-cyan-500/10 px-5 py-3 text-xs">
                   <div className="flex items-center gap-2 text-cyan-200">
-                    <Sparkles className="h-4 w-4 shrink-0 text-cyan-300" />
+                    <Sparkles className="h-4 w-4 shrink-0 text-cyan-300" aria-hidden="true" />
                     <span>
-                      <strong>Interactive Preview Mode:</strong> Exploring CampusVerse demo feed & 3D hackathon poster. Sign in to unlock chats, hubs, and verified prize draws.
+                      <strong>Interactive Preview Mode:</strong> Exploring CampusVerse demo feed &amp; 3D hackathon poster. Sign in to unlock chats, hubs, and verified prize draws.
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => setActiveTab('signup')}
-                      className="rounded-xl border border-cyan-400/35 bg-cyan-500/15 px-3.5 py-1.5 font-semibold text-cyan-100 hover:bg-cyan-500/25"
+                      className="min-h-[36px] rounded-xl border border-cyan-400/35 bg-cyan-500/15 px-3.5 py-1.5 font-semibold text-cyan-100 hover:bg-cyan-500/25"
                     >
                       Sign Up
                     </button>
                     <button
                       type="button"
                       onClick={() => setIsAuthModalOpen(true)}
-                      className="ig-btn-gradient rounded-xl px-4 py-1.5 font-semibold text-white"
+                      className="ig-btn-gradient min-h-[36px] rounded-xl px-4 py-1.5 font-semibold text-white"
                     >
                       Sign In
                     </button>
@@ -253,9 +293,9 @@ const CampusShell: React.FC = () => {
                 <div className="mx-auto mb-5 flex max-w-6xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-5 py-3 text-xs">
                   <div className="flex items-center gap-2.5 text-amber-200">
                     {currentUser.verificationStatus === 'rejected' ? (
-                      <AlertTriangle className="h-4 w-4 text-rose-400" />
+                      <AlertTriangle className="h-4 w-4 text-rose-400" aria-hidden="true" />
                     ) : (
-                      <Clock className="h-4 w-4 text-amber-300" />
+                      <Clock className="h-4 w-4 text-amber-300" aria-hidden="true" />
                     )}
                     <span>
                       <strong>Verification Status:</strong>{' '}
@@ -273,9 +313,9 @@ const CampusShell: React.FC = () => {
                           resubmitVerification({
                             selfieDataUrl: currentUser.avatarUrl,
                             idFrontDataUrl:
-                              'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=500&q=80',
+                              'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fm=webp&fit=crop&w=500&q=75',
                             idBackDataUrl:
-                              'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=500&q=80',
+                              'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fm=webp&fit=crop&w=500&q=75',
                           })
                         }
                         className="ig-btn-gradient rounded-xl px-3 py-1.5 font-semibold text-white"
@@ -285,7 +325,7 @@ const CampusShell: React.FC = () => {
                     )}
                     <button
                       type="button"
-                      onClick={() => setIsAuthModalOpen(true)}
+                      onClick={() => switchAccountFlow()}
                       className="rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 font-semibold text-white hover:bg-white/20"
                     >
                       Switch Account
@@ -295,89 +335,81 @@ const CampusShell: React.FC = () => {
               )}
 
               <Suspense fallback={<ViewLoadingSkeleton />}>
-                <AnimatePresence mode="wait">
-                  <motion.div
-                    key={activeTab}
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -4 }}
-                    transition={{ duration: 0.16 }}
-                  >
-                    <Routes>
-                      <Route path="/" element={<Navigate to="/feed" replace />} />
-                      <Route path="/feed" element={<FeedView />} />
-                      <Route path="/login" element={<LoginPage />} />
-                      <Route path="/signup" element={<SignupPage />} />
-                      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-                      <Route path="/reset-password" element={<ResetPasswordPage />} />
-                      <Route path="/connect" element={<ProtectedRoute><ExplorePeopleView /></ProtectedRoute>} />
-                      <Route path="/world-map" element={<ProtectedRoute><WorldSnapMapView /></ProtectedRoute>} />
-                      <Route path="/reels" element={<ProtectedRoute><ReelsView /></ProtectedRoute>} />
-                      <Route path="/hubs" element={<ProtectedRoute><LearningHubsView /></ProtectedRoute>} />
-                      <Route path="/messages" element={<ProtectedRoute><MessagesView /></ProtectedRoute>} />
-                      <Route path="/hackathon" element={<ProtectedRoute><HackathonCampaignView /></ProtectedRoute>} />
-                      <Route path="/hackathons" element={<ProtectedRoute><HackathonsView /></ProtectedRoute>} />
-                      <Route path="/study" element={<ProtectedRoute><StudyProductivityView /></ProtectedRoute>} />
-                      <Route path="/campus-hub" element={<ProtectedRoute><CampusHubView /></ProtectedRoute>} />
-                      <Route path="/gemini" element={<ProtectedRoute><GeminiAssistantView /></ProtectedRoute>} />
-                      <Route path="/profile" element={<ProtectedRoute><ProfileView /></ProtectedRoute>} />
-                      <Route path="*" element={<Navigate to="/feed" replace />} />
-                    </Routes>
-                  </motion.div>
-                </AnimatePresence>
+                <div key={activeTab} className="cv-page-enter">
+                  <Routes>
+                    <Route path="/" element={<Navigate to="/feed" replace />} />
+                    <Route path="/feed" element={<FeedView />} />
+                    <Route path="/login" element={<LoginPage />} />
+                    <Route path="/signup" element={<SignupPage />} />
+                    <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                    <Route path="/reset-password" element={<ResetPasswordPage />} />
+                    <Route path="/connect" element={<ProtectedRoute><ExplorePeopleView /></ProtectedRoute>} />
+                    <Route path="/world-map" element={<ProtectedRoute><WorldSnapMapView /></ProtectedRoute>} />
+                    <Route path="/reels" element={<ProtectedRoute><ReelsView /></ProtectedRoute>} />
+                    <Route path="/hubs" element={<ProtectedRoute><LearningHubsView /></ProtectedRoute>} />
+                    <Route path="/messages" element={<ProtectedRoute><MessagesView /></ProtectedRoute>} />
+                    <Route path="/hackathon" element={<ProtectedRoute><HackathonCampaignView /></ProtectedRoute>} />
+                    <Route path="/hackathons" element={<ProtectedRoute><HackathonsView /></ProtectedRoute>} />
+                    <Route path="/study" element={<ProtectedRoute><StudyProductivityView /></ProtectedRoute>} />
+                    <Route path="/campus-hub" element={<ProtectedRoute><CampusHubView /></ProtectedRoute>} />
+                    <Route path="/gemini" element={<ProtectedRoute><GeminiAssistantView /></ProtectedRoute>} />
+                    <Route path="/profile" element={<ProtectedRoute><ProfileView /></ProtectedRoute>} />
+                    <Route path="*" element={<NotFoundPage />} />
+                  </Routes>
+                </div>
               </Suspense>
             </div>
 
             {/* Global Footer with Live Site Link & About/Share Trigger */}
-            <footer className="mx-auto mt-10 flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-5 text-xs text-slate-400 lg:pr-44">
+            <footer className="mx-auto mt-10 flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-5 text-xs text-slate-300">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-display font-bold text-white">CampusVerse</span>
-                <span>•</span>
+                <span aria-hidden="true">•</span>
                 <a
                   href="https://campusverse-five.vercel.app"
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 font-mono text-cyan-300 hover:underline"
+                  className="inline-flex min-h-[36px] items-center gap-1 font-mono text-cyan-300 hover:underline"
                 >
                   https://campusverse-five.vercel.app
-                  <ExternalLink className="h-3 w-3" />
+                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
                 </a>
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
                   onClick={() => setActiveTab('world_map')}
-                  className="hover:text-white"
+                  className="min-h-[36px] px-1 hover:text-white"
                 >
                   50 km Radar
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveTab('hackathon')}
-                  className="hover:text-white"
+                  className="min-h-[36px] px-1 hover:text-white"
                 >
                   Hackathon 3D
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveTab('hackathons')}
-                  className="hover:text-white"
+                  className="min-h-[36px] px-1 hover:text-white"
                 >
                   Squads
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveTab('hubs')}
-                  className="hover:text-white"
+                  className="min-h-[36px] px-1 hover:text-white"
                 >
                   Learning Hubs
                 </button>
                 <button
                   type="button"
                   onClick={() => setAboutOpen(true)}
-                  className="font-semibold text-cyan-300 hover:underline"
+                  className="min-h-[36px] px-1 font-semibold text-cyan-300 hover:underline"
                 >
-                  About & Share
+                  About &amp; Share
                 </button>
               </div>
             </footer>
@@ -385,55 +417,34 @@ const CampusShell: React.FC = () => {
         </div>
       </div>
 
-      {/* Floating Gemini AI Trigger */}
-      {!['gemini_ai', 'world_map', 'messages'].includes(activeTab) && (
-        <motion.button
-          type="button"
-          whileHover={{ scale: 1.05, y: -2 }}
-          whileTap={{ scale: 0.96 }}
-          onClick={() => setActiveTab('gemini_ai')}
-          aria-label="Open Gemini AI Assistant"
-          className="ig-btn-gradient fixed bottom-20 right-5 z-40 hidden items-center gap-2 rounded-full px-4 py-3 text-xs font-bold text-white shadow-2xl lg:bottom-6 lg:right-6 lg:flex"
+      {/* Accessible Live Toast Banner */}
+      {toastMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="cv-toast-enter fixed bottom-20 left-1/2 z-50 flex items-center gap-2 rounded-full border border-cyan-400/25 bg-slate-950/95 px-5 py-2.5 text-xs font-semibold text-white shadow-2xl backdrop-blur-xl lg:bottom-6"
         >
-          <Sparkles className="h-4 w-4" />
-          <span>Ask Gemini AI</span>
-        </motion.button>
+          <ShieldCheck className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+          {toastMessage}
+        </div>
       )}
 
-      {/* Accessible Live Toast Banner */}
-      <AnimatePresence>
-        {toastMessage && (
-          <motion.div
-            role="status"
-            aria-live="polite"
-            initial={{ opacity: 0, y: 18 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 18 }}
-            className="fixed bottom-20 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full border border-cyan-400/25 bg-slate-950/95 px-5 py-2.5 text-xs font-semibold text-white shadow-2xl backdrop-blur-xl lg:bottom-6"
-          >
-            <ShieldCheck className="h-4 w-4 text-emerald-400" />
-            {toastMessage}
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <CommandPaletteModal isOpen={cmdOpen} onClose={() => setCmdOpen(false)} />
-      <AboutShareModal isOpen={aboutOpen} onClose={() => setAboutOpen(false)} />
-      <StoryViewerModal />
-      <CreatePostModal />
-      <AuthModal />
+      <Suspense fallback={null}>
+        {cmdOpen && <CommandPaletteModal isOpen={cmdOpen} onClose={() => setCmdOpen(false)} />}
+        {aboutOpen && <AboutShareModal isOpen={aboutOpen} onClose={() => setAboutOpen(false)} />}
+        {viewingStoryId && <StoryViewerModal />}
+        {isCreateModalOpen && <CreatePostModal />}
+      </Suspense>
     </div>
   );
 };
 
 export default function App() {
   return (
-    <MotionConfig reducedMotion="user">
-      <BrowserRouter>
-        <CampusProvider>
-          <CampusShell />
-        </CampusProvider>
-      </BrowserRouter>
-    </MotionConfig>
+    <BrowserRouter>
+      <CampusProvider>
+        <CampusShell />
+      </CampusProvider>
+    </BrowserRouter>
   );
 }

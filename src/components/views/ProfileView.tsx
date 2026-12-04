@@ -71,7 +71,7 @@ export const ProfileView: React.FC = () => {
     updateMyProfile,
     exportMyData,
     resetLocalWorkspace,
-    setIsAuthModalOpen,
+    switchAccountFlow,
     showToast,
   } = useCampus();
 
@@ -194,9 +194,9 @@ export const ProfileView: React.FC = () => {
               </div>
               <div className="pb-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="font-display text-2xl font-extrabold text-white">
+                  <h1 className="font-display text-2xl font-extrabold text-white">
                     {currentUser.fullName}
-                  </h2>
+                  </h1>
                   {currentUser.verified && <BadgeCheck className="h-5 w-5 text-cyan-400" />}
                   <span className="rounded-full bg-fuchsia-500/20 px-2.5 py-0.5 text-[10px] font-bold uppercase text-fuchsia-300">
                     {currentUser.role.replace('_', ' ')}
@@ -218,7 +218,8 @@ export const ProfileView: React.FC = () => {
                 Edit Profile
               </button>
               <button
-                onClick={() => setIsAuthModalOpen(true)}
+                type="button"
+                onClick={() => switchAccountFlow('/profile')}
                 className="ig-btn-gradient rounded-2xl px-4 py-2 text-xs font-semibold text-white"
               >
                 Switch Role / Account
@@ -497,13 +498,14 @@ export const ProfileView: React.FC = () => {
                 {snapMode !== 'ghost' && (
                   <div className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-3">
                     <select
+                      aria-label="Snap Radar approximate zone"
                       value={snapZone.name}
                       onChange={(e) => {
                         const found = SNAP_ZONES.find((z) => z.name === e.target.value) || SNAP_ZONES[0];
                         setSnapZone(found);
                         applySnapUpdate(snapMode, found, snapMood);
                       }}
-                      className="rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-xs text-white"
+                      className="min-w-0 truncate rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-xs text-white"
                     >
                       {SNAP_ZONES.map((z) => (
                         <option key={z.name} value={z.name}>
@@ -512,12 +514,13 @@ export const ProfileView: React.FC = () => {
                       ))}
                     </select>
                     <select
+                      aria-label="Snap Radar study mood"
                       value={snapMood}
                       onChange={(e) => {
                         setSnapMood(e.target.value);
                         applySnapUpdate(snapMode, snapZone, e.target.value);
                       }}
-                      className="rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-xs text-white"
+                      className="min-w-0 truncate rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-xs text-white"
                     >
                       {QUICK_MOODS.map((mood) => (
                         <option key={mood} value={mood}>
@@ -526,9 +529,10 @@ export const ProfileView: React.FC = () => {
                       ))}
                     </select>
                     <select
+                      aria-label="Snap Radar auto-expire duration"
                       value={snapDuration}
                       onChange={(e) => setSnapDuration(Number(e.target.value))}
-                      className="rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-xs text-white"
+                      className="min-w-0 truncate rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-xs text-white"
                     >
                       <option value={30}>Auto-expire: 30m</option>
                       <option value={60}>Auto-expire: 1h</option>

@@ -1,5 +1,4 @@
-import React, { useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import React, { useRef, useState } from 'react';
 import {
   BookOpen,
   Building2,
@@ -22,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCampus } from '../../context/CampusContext';
+import { useDialogFocusTrap } from '../../lib/useDialogFocusTrap';
 import type { NavTab } from '../../types/campus';
 import { SmartImage } from '../ui/SmartImage';
 
@@ -68,16 +68,10 @@ export const MobileNav: React.FC<MobileNavProps> = ({ onOpenCommand, onOpenAbout
   } = useCampus();
 
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const drawerRef = useRef<HTMLDivElement>(null);
   const unreadTotal = threads.reduce((acc, t) => acc + t.unreadCount, 0);
 
-  useEffect(() => {
-    if (!drawerOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setDrawerOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [drawerOpen]);
+  useDialogFocusTrap(drawerOpen, drawerRef, () => setDrawerOpen(false));
 
   const primaryBottomItems: {
     id: NavTab | 'create' | 'more';
@@ -118,37 +112,39 @@ export const MobileNav: React.FC<MobileNavProps> = ({ onOpenCommand, onOpenAbout
               type="button"
               onClick={onOpenCommand}
               aria-label="Quick search and jump"
-              className="rounded-xl border border-white/10 bg-white/[0.06] p-2 text-slate-200 hover:bg-white/15"
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-white/10 bg-white/[0.06] text-slate-200 hover:bg-white/15"
             >
-              <Search className="h-4 w-4" />
+              <Search className="h-4 w-4" aria-hidden="true" />
             </button>
           )}
           <button
             type="button"
             onClick={toggleTheme}
             aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            className="rounded-xl border border-white/10 bg-white/[0.06] p-2 text-slate-200 hover:bg-white/15"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-white/10 bg-white/[0.06] text-slate-200 hover:bg-white/15"
           >
-            {theme === 'dark' ? <Sun className="h-4 w-4 text-amber-300" /> : <Moon className="h-4 w-4 text-indigo-500" />}
+            {theme === 'dark' ? <Sun className="h-4 w-4 text-amber-300" aria-hidden="true" /> : <Moon className="h-4 w-4 text-indigo-500" aria-hidden="true" />}
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('gemini_ai')}
             aria-label="Open Gemini AI Assistant"
-            className="rounded-xl border border-cyan-400/25 bg-cyan-500/15 p-2 text-cyan-300 hover:bg-cyan-500/25"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-cyan-400/25 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25"
           >
-            <Sparkles className="h-4 w-4" />
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
           </button>
           <button
             type="button"
             onClick={() => setIsAuthModalOpen(true)}
             aria-label="Open account and security settings"
-            className="ig-story-ring rounded-full p-[2px]"
+            className="ig-story-ring flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full p-[2px]"
           >
             <SmartImage
               src={currentUser.avatarUrl}
               alt={currentUser.fullName}
-              className="h-7 w-7 rounded-full object-cover"
+              width={32}
+              height={32}
+              className="h-8 w-8 rounded-full object-cover"
             />
           </button>
         </div>
@@ -157,7 +153,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({ onOpenCommand, onOpenAbout
       {/* Clean 5-Slot Mobile Dock */}
       <nav
         aria-label="Mobile bottom navigation"
-        className="cv-chrome fixed inset-x-3 bottom-3 z-40 flex items-center justify-around rounded-2xl border px-2 py-1.5 shadow-2xl backdrop-blur-2xl lg:hidden"
+        className="cv-chrome pb-safe fixed inset-x-3 bottom-3 z-40 flex items-center justify-around rounded-2xl border px-2 py-1.5 shadow-2xl backdrop-blur-2xl lg:hidden"
       >
         {primaryBottomItems.map((item) => {
           const Icon = item.icon;
@@ -198,7 +194,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({ onOpenCommand, onOpenAbout
             >
               <div className="relative">
                 <Icon className="h-4 w-4" />
-                {navId === 'messages' && unreadTotal > 0 && (
+                {navId === 'messages' && !isSignedOut && unreadTotal > 0 && (
                   <span className="absolute -right-2 -top-1 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-pink-500 px-1 text-[8px] font-bold text-white">
                     {unreadTotal}
                   </span>
@@ -211,26 +207,20 @@ export const MobileNav: React.FC<MobileNavProps> = ({ onOpenCommand, onOpenAbout
       </nav>
 
       {/* Full Workspace Drawer on Mobile ("Explore") */}
-      <AnimatePresence>
-        {drawerOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setDrawerOpen(false)}
-            role="dialog"
-            aria-modal="true"
-            aria-label="All CampusVerse sections"
-            className="fixed inset-0 z-50 flex items-end bg-black/75 p-3 backdrop-blur-md lg:hidden"
+      {drawerOpen && (
+        <div
+          onClick={() => setDrawerOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="All CampusVerse sections"
+          className="fixed inset-0 z-50 flex items-end bg-black/75 p-3 backdrop-blur-md lg:hidden"
+        >
+          <div
+            ref={drawerRef}
+            tabIndex={-1}
+            onClick={(e) => e.stopPropagation()}
+            className="glass-3d cv-page-enter max-h-[82vh] w-full overflow-y-auto rounded-3xl p-4"
           >
-            <motion.div
-              initial={{ y: 40, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: 40, opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              onClick={(e) => e.stopPropagation()}
-              className="glass-3d max-h-[82vh] w-full overflow-y-auto rounded-3xl p-4"
-            >
               <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-3">
                 <div>
                   <h2 className="font-display text-sm font-bold text-white">All CampusVerse Spaces</h2>
@@ -338,10 +328,9 @@ export const MobileNav: React.FC<MobileNavProps> = ({ onOpenCommand, onOpenAbout
                   </>
                 )}
               </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          </div>
+        </div>
+      )}
     </>
   );
 };

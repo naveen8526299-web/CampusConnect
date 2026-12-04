@@ -86,9 +86,9 @@ export const GeminiAssistantView: React.FC = () => {
               <Bot className="h-6 w-6 text-white" />
             </div>
             <div>
-              <h2 className="font-display text-lg font-extrabold text-white">
+              <h1 className="font-display text-lg font-extrabold text-white">
                 Gemini AI Campus Assistant
-              </h2>
+              </h1>
               <p className="text-xs text-slate-400">
                 Secure server-side Gemini integration • Multi-turn contextual reasoning
               </p>
@@ -193,9 +193,10 @@ export const GeminiAssistantView: React.FC = () => {
           <button
             type="submit"
             disabled={loading}
+            aria-label="Send prompt to Gemini AI"
             className="ig-btn-gradient flex h-11 w-11 items-center justify-center rounded-full text-white disabled:opacity-50"
           >
-            <Send className="h-4 w-4" />
+            <Send className="h-4 w-4" aria-hidden="true" />
           </button>
         </form>
       </div>

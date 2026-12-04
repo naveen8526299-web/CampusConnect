@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
 import {
   AlertCircle,
   Building2,
@@ -205,9 +204,7 @@ export const SignupPage: React.FC = () => {
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col justify-center py-4 sm:py-8">
-      <motion.section
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
+      <section
         aria-labelledby="signup-heading"
         className="glass-3d space-y-5 rounded-3xl border border-cyan-400/20 p-6 sm:p-8"
       >
@@ -216,9 +213,9 @@ export const SignupPage: React.FC = () => {
             <UserPlus className="h-3 w-3" />
             CampusVerse Student Registration
           </span>
-          <h2 id="signup-heading" className="font-display text-2xl font-bold text-white sm:text-3xl">
+          <h1 id="signup-heading" className="font-display text-2xl font-bold text-white sm:text-3xl">
             Create your campus account
-          </h2>
+          </h1>
           <p className="text-xs leading-relaxed text-slate-300">
             Passwords are hashed with per-user scrypt salts server-side and never saved in browser storage.
           </p>
@@ -618,7 +615,7 @@ export const SignupPage: React.FC = () => {
             Browse Campus Feed
           </Link>
         </div>
-      </motion.section>
+      </section>
     </div>
   );
 };

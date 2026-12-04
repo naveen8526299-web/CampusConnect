@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Award,
@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCampus } from '../../context/CampusContext';
+import { useDialogFocusTrap } from '../../lib/useDialogFocusTrap';
 import type { CampusUser } from '../../types/campus';
 import { SmartImage } from '../ui/SmartImage';
 import { Tilt3DCard } from '../ui/Tilt3DCard';
@@ -44,15 +45,9 @@ export const ExplorePeopleView: React.FC = () => {
   const [roleFilter, setRoleFilter] = useState<'all' | 'student' | 'faculty' | 'hackathon_ready'>('all');
   const [skillFilter, setSkillFilter] = useState<string>('All');
   const [selectedUser, setSelectedUser] = useState<CampusUser | null>(null);
+  const modalRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!selectedUser) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSelectedUser(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedUser]);
+  useDialogFocusTrap(Boolean(selectedUser), modalRef, () => setSelectedUser(null));
 
   const filteredUsers = useMemo(() => {
     return users.filter((u) => {
@@ -118,9 +113,9 @@ export const ExplorePeopleView: React.FC = () => {
               <Sparkles className="h-3.5 w-3.5" />
               Instagram-Style Multi-College Discovery
             </span>
-            <h2 className="mt-2 font-display text-2xl font-extrabold text-white">
-              Connect with Builders, Peers & Faculty Mentors
-            </h2>
+            <h1 className="mt-2 font-display text-2xl font-extrabold text-white">
+              Connect with Builders, Peers &amp; Faculty Mentors
+            </h1>
             <p className="text-sm text-slate-400">
               Discover students across departments, academic years, and verified partner colleges.
             </p>
@@ -345,6 +340,8 @@ export const ExplorePeopleView: React.FC = () => {
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
         >
           <motion.div
+            ref={modalRef}
+            tabIndex={-1}
             initial={{ opacity: 0, scale: 0.94 }}
             animate={{ opacity: 1, scale: 1 }}
             onClick={(e) => e.stopPropagation()}
